@@ -38,3 +38,6 @@ hanguko-*.tar
 npm-debug.log
 /assets/node_modules/
 
+# AI agent directories
+.agent-circus/
+.agent-shell/
