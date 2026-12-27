@@ -2,7 +2,9 @@ defmodule HangukoWeb.GrammarLive.Show do
   use HangukoWeb, :live_view
 
   alias Hanguko.{Content, Korean, SRS}
-  alias Hanguko.Content.{GrammarPoint, Item}
+  import HangukoWeb.StudyComponents, only: [cloze_sentence: 1]
+
+  alias Hanguko.Content.GrammarPoint
   alias HangukoWeb.AudioHook
   alias HangukoWeb.Markdown
   alias HangukoWeb.Live.PerUserAction
@@ -164,14 +166,7 @@ defmodule HangukoWeb.GrammarLive.Show do
                 class="mt-0.5"
               />
               <div>
-                <.korean class="text-lg">
-                  <%= case Item.cloze_parts(item) do %>
-                    <% {before, target, rest} -> %>
-                      {before}<mark class="rounded bg-primary/15 px-0.5 text-primary">{target}</mark>{rest}
-                    <% nil -> %>
-                      {item.korean}
-                  <% end %>
-                </.korean>
+                <.cloze_sentence item={item} reveal class="text-lg" mark_class="px-0.5" />
                 <p class="mt-1 text-sm text-base-content/70">{item.meaning}</p>
                 <p :if={item.notes} class="mt-1 text-sm text-base-content/50">{item.notes}</p>
               </div>

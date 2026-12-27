@@ -318,7 +318,8 @@ deck enrol/unenrol toggle that rides along with it another.
 Shared UI lives in three component modules: `CoreComponents` (generated),
 `HangukoWeb.KoreanComponents` (the Korean font and line-breaking rules, the
 speak button, jamo tiles, politeness badges) and `HangukoWeb.StudyComponents`
-(rating buttons, queue counts, the daily-limit notice). `HangukoWeb.Labels`,
+(flashcards, answer comparison, completion stats, rating buttons, queue
+counts, the daily-limit notice). `HangukoWeb.Labels`,
 imported everywhere those are, holds the one table of human-readable names
 for the domain's fixed enums, so a filter and the rows it filters read the
 same label instead of each naming it separately. `HangukoWeb.Format` is its
