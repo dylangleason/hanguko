@@ -11,8 +11,9 @@ defmodule HangukoWeb.PhraseLive do
 
   import HangukoWeb.DeckLive.Components
 
-  alias Hanguko.{Audio, Content, SRS}
+  alias Hanguko.{Content, SRS}
   alias Hanguko.Content.Item
+  alias HangukoWeb.AudioHook
   alias HangukoWeb.Live.PerUserAction
 
   @impl true
@@ -126,8 +127,8 @@ defmodule HangukoWeb.PhraseLive do
               >
                 <.speak_button
                   id={"#{dom_id}-speak"}
-                  text={Item.speech_text(item)}
-                  audio={@audio[Item.speech_text(item)]}
+                  item={item}
+                  audio={@audio}
                   remote={@speak_remote?}
                   rate={@tts_rate}
                   class="mt-0.5"
@@ -206,9 +207,7 @@ defmodule HangukoWeb.PhraseLive do
      |> assign(:politeness, politeness)
      |> assign(:page_title, if(deck, do: "#{deck.title} · Phrases", else: "Phrases"))
      |> assign(:variants, variants(items))
-     # Rebuilt alongside the stream, since the filter decides which phrases are
-     # on the page and so which clips the page needs.
-     |> assign(:audio, Audio.urls_for(Enum.map(shown, &Item.speech_text/1)))
+     |> AudioHook.assign_audio(shown)
      |> stream(:phrases, shown, reset: true)}
   end
 

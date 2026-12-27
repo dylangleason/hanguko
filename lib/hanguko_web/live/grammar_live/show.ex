@@ -1,8 +1,9 @@
 defmodule HangukoWeb.GrammarLive.Show do
   use HangukoWeb, :live_view
 
-  alias Hanguko.{Audio, Content, Korean, SRS}
+  alias Hanguko.{Content, Korean, SRS}
   alias Hanguko.Content.{GrammarPoint, Item}
+  alias HangukoWeb.AudioHook
   alias HangukoWeb.Markdown
   alias HangukoWeb.Live.PerUserAction
 
@@ -156,8 +157,8 @@ defmodule HangukoWeb.GrammarLive.Show do
             >
               <.speak_button
                 id={"example-speak-#{item.id}"}
-                text={item.korean}
-                audio={@audio[item.korean]}
+                item={item}
+                audio={@audio}
                 remote={@speak_remote?}
                 rate={@tts_rate}
                 class="mt-0.5"
@@ -194,8 +195,7 @@ defmodule HangukoWeb.GrammarLive.Show do
      |> assign(:deck, point.deck)
      |> assign(:learned, GrammarPoint.learned?(point))
      |> assign(:batchim_rows, Enum.filter(point.formation, &is_boolean(&1["batchim"])))
-     # One lookup for every example sentence, rather than a query per button.
-     |> assign(:audio, Audio.urls_for(Enum.map(point.items, & &1.korean)))
+     |> AudioHook.assign_audio(point.items)
      |> assign(:tts_rate, SRS.get_settings(scope).tts_rate)
      |> assign_try("")}
   end

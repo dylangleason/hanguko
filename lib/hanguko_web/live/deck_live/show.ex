@@ -3,8 +3,9 @@ defmodule HangukoWeb.DeckLive.Show do
 
   import HangukoWeb.DeckLive.Components
 
-  alias Hanguko.{Audio, Content, SRS}
+  alias Hanguko.{Content, SRS}
   alias Hanguko.Content.Item
+  alias HangukoWeb.AudioHook
   alias HangukoWeb.Live.PerUserAction
 
   @impl true
@@ -76,8 +77,8 @@ defmodule HangukoWeb.DeckLive.Show do
         >
           <.speak_button
             id={"#{dom_id}-speak"}
-            text={Item.speech_text(item)}
-            audio={@audio[Item.speech_text(item)]}
+            item={item}
+            audio={@audio}
             remote={@speak_remote?}
             class="mt-0.5"
           />
@@ -128,7 +129,7 @@ defmodule HangukoWeb.DeckLive.Show do
      |> assign(:page_title, deck.title)
      |> assign(:deck, %{deck | items: []})
      |> assign(:item_count, length(deck.items))
-     |> assign(:audio, deck.items |> Enum.map(&Item.speech_text/1) |> Audio.urls_for())
+     |> AudioHook.assign_audio(deck.items)
      |> assign(:enrolled, SRS.enrolled?(socket.assigns.current_scope, deck))
      |> stream(:items, deck.items)}
   end

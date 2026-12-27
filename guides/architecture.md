@@ -334,8 +334,9 @@ so the shape of it is worth stating here even though each rule lives in one
 module. A press of a speak button resolves in three steps, best to worst: a
 clip the page already found, then one the server synthesizes on request, then
 the browser's own voice. Pages do the first by looking every text on the page
-up in one `Hanguko.Audio.urls_for/2` call, which is why none of them queries
-per button. The second is `HangukoWeb.AudioHook`, an `on_mount` attached to
+up in one `HangukoWeb.AudioHook` lookup call (`assign_audio/2`, or `urls_for/1`
+where the page assigns `:audio` itself), which is why none of them queries per
+button. The second is `HangukoWeb.AudioHook`, an `on_mount` attached to
 every `live_session` rather than a `handle_event/3` clause per LiveView: it
 answers `"audio:speak"` wherever a button is pressed, and decides once per
 mount whether offering it makes sense at all. The third needs no server. Which

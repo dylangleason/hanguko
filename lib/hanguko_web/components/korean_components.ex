@@ -25,14 +25,19 @@ defmodule HangukoWeb.KoreanComponents do
   end
 
   @doc """
-  A button that pronounces `text` (see the `Speak` hook in
+  A button that pronounces `text` or `item` (see the `Speak` hook in
   `assets/js/hooks/speak.js`).
+
+  Takes either an `item` (pronouncing `Hanguko.Content.Item.speech_text/1`) or a
+  literal `text` string.
 
   The hook tries three sources in order, and these attributes are how a page
   says which of them it has:
 
-    * `audio` - a stored clip's URL, from `Hanguko.Audio.urls_for/2`. Played
-      immediately, with no round trip
+    * `audio` - a stored clip's URL or a `%{text => url}` map (such as from
+      `HangukoWeb.AudioHook.assign_audio/2`). If a map is provided, the URL is
+      resolved using the button's pronunciation text. Played immediately, with
+      no round trip
     * `remote` - there is no stored clip, but the viewer may ask the server to
       synthesize this text over `"audio:speak"` (see `HangukoWeb.AudioHook`).
       For text that can't be generated in advance, such as a syllable from the
@@ -45,8 +50,9 @@ defmodule HangukoWeb.KoreanComponents do
   speed whatever a learner's `tts_rate` is.
   """
   attr :id, :string, required: true
-  attr :text, :string, required: true
-  attr :audio, :string, default: nil
+  attr :item, Item, default: nil
+  attr :text, :string, default: nil
+  attr :audio, :any, default: nil
   attr :remote, :boolean, default: false
   attr :rate, :float, default: nil
   attr :size, :string, default: "md", values: ~w(sm md lg)
@@ -54,6 +60,14 @@ defmodule HangukoWeb.KoreanComponents do
   attr :rest, :global
 
   def speak_button(assigns) do
+    text = resolve_text(assigns)
+    audio = resolve_audio(assigns[:audio], text)
+
+    assigns =
+      assigns
+      |> assign(:text, text)
+      |> assign(:audio, audio)
+
     ~H"""
     <button
       type="button"
@@ -87,6 +101,21 @@ defmodule HangukoWeb.KoreanComponents do
     """
   end
 
+  defp resolve_text(%{item: %Item{} = item}), do: Item.speech_text(item)
+  defp resolve_text(%{text: text}) when is_binary(text), do: text
+  defp resolve_text(_), do: raise(ArgumentError, "speak_button requires either :item or :text")
+
+  defp resolve_audio(audio, text) when is_map(audio), do: Map.get(audio, text)
+  defp resolve_audio(audio, _text) when is_binary(audio), do: audio
+  defp resolve_audio(nil, _text), do: nil
+
+  defp resolve_audio(other, _text),
+    do:
+      raise(
+        ArgumentError,
+        "expected :audio to be a map, string URL, or nil, got: #{inspect(other)}"
+      )
+
   @doc """
   A Hangeul letter tile: the letter, its name, sound and an example word.
   Clicking the tile sends `event` with the letter as `jamo`.
@@ -95,7 +124,7 @@ defmodule HangukoWeb.KoreanComponents do
   attr :item, Item, required: true
   attr :event, :string, default: nil
   attr :selected, :boolean, default: false
-  attr :audio, :string, default: nil
+  attr :audio, :any, default: nil
   attr :remote, :boolean, default: false
 
   def jamo_tile(assigns) do
@@ -128,7 +157,7 @@ defmodule HangukoWeb.KoreanComponents do
       </button>
       <.speak_button
         id={"#{@id}-speak"}
-        text={Item.speech_text(@item)}
+        item={@item}
         audio={@audio}
         remote={@remote}
         size="sm"
