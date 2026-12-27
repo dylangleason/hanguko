@@ -86,8 +86,8 @@ defmodule Hanguko.Audio do
 
   @doc """
   Returns `%{text => url}` for each of `texts` that already has a clip, in one
-  query, so a page can pass `audio={url}` to every speak button it renders
-  without a query per button.
+  query, so a page can provide clips to every speak button it renders without
+  a query per button.
 
   The map is keyed by each text exactly as given, not by its canonical form:
   the caller looks up its own strings, even when two of them (say, with and

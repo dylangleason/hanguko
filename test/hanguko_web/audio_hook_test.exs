@@ -13,12 +13,15 @@ defmodule HangukoWeb.AudioHookTest do
   use HangukoWeb.ConnCase, async: false
 
   import ExUnit.CaptureLog
+  import Hanguko.AudioFixtures
   import Hanguko.ContentFixtures
 
   alias Hanguko.Audio
   alias Hanguko.Audio.RateLimiter
   alias Hanguko.Audio.Storage.Local
+  alias Hanguko.Content.{Deck, Item}
   alias Hanguko.Fakes.AudioProvider, as: Fake
+  alias HangukoWeb.AudioHook
 
   @text "안녕하세요"
 
@@ -200,6 +203,47 @@ defmodule HangukoWeb.AudioHookTest do
       {:ok, view, _html} = live(conn, ~p"/decks/#{deck.slug}")
 
       refute has_element?(view, "#items-#{item.id}-speak[data-remote]")
+    end
+  end
+
+  describe "assign_audio/2 and urls_for/1" do
+    test "resolves clips from Item structs via Item.speech_text/1" do
+      jamo = %Item{korean: "ㄱ", kind: :jamo, metadata: %{"example_syllable" => "가"}}
+      word = %Item{korean: "물", kind: :vocab}
+      clip_jamo = clip_fixture("가")
+      clip_word = clip_fixture("물")
+
+      socket = %Phoenix.LiveView.Socket{}
+      socket = AudioHook.assign_audio(socket, [jamo, word])
+
+      assert %{
+               "가" => Local.url(clip_jamo.storage_path),
+               "물" => Local.url(clip_word.storage_path)
+             } == socket.assigns.audio
+    end
+
+    test "resolves clips from Decks and Queue Entries" do
+      item = %Item{korean: "사과", kind: :vocab}
+      deck = %Deck{items: [item]}
+      entry = %{item: %Item{korean: "책", kind: :vocab}}
+      clip_apple = clip_fixture("사과")
+      clip_book = clip_fixture("책")
+
+      urls = AudioHook.urls_for([deck, entry])
+      assert urls["사과"] == Local.url(clip_apple.storage_path)
+      assert urls["책"] == Local.url(clip_book.storage_path)
+    end
+
+    test "handles empty sources safely" do
+      socket = %Phoenix.LiveView.Socket{}
+      socket = AudioHook.assign_audio(socket, [])
+      assert socket.assigns.audio == %{}
+    end
+
+    test "raises ArgumentError when an item in the list is an unsupported source" do
+      assert_raise ArgumentError, ~r/cannot extract speech text/, fn ->
+        AudioHook.urls_for([:invalid_source])
+      end
     end
   end
 

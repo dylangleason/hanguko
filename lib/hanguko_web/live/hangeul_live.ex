@@ -5,8 +5,8 @@ defmodule HangukoWeb.HangeulLive do
   """
   use HangukoWeb, :live_view
 
-  alias Hanguko.{Audio, Content, Korean}
-  alias Hanguko.Content.Item
+  alias Hanguko.{Content, Korean}
+  alias HangukoWeb.AudioHook
 
   # How final consonants (batchim) are pronounced: only seven sounds exist.
   @final_sounds [
@@ -60,7 +60,7 @@ defmodule HangukoWeb.HangeulLive do
               <.speak_button
                 id="builder-speak"
                 text={@syllable}
-                audio={@audio[@syllable]}
+                audio={@audio}
                 remote={@speak_remote?}
                 size="lg"
               />
@@ -118,7 +118,7 @@ defmodule HangukoWeb.HangeulLive do
                 id={"jamo-#{item.id}"}
                 item={item}
                 event="pick"
-                audio={@audio[Item.speech_text(item)]}
+                audio={@audio}
                 remote={@speak_remote?}
                 selected={item.korean in [@initial, @medial]}
               />
@@ -248,12 +248,7 @@ defmodule HangukoWeb.HangeulLive do
      socket
      |> assign(:page_title, "Hangeul")
      |> assign(:decks, decks)
-     # One lookup for every letter on the page. A jamo is pronounced as its
-     # example syllable, which is what `Item.speech_text/1` returns.
-     |> assign(
-       :audio,
-       Audio.urls_for(for deck <- decks, item <- deck.items, do: Item.speech_text(item))
-     )
+     |> AudioHook.assign_audio(decks)
      |> assign(:initials, Korean.initials())
      |> assign(:medials, Korean.medials())
      |> assign(:finals, Korean.finals())

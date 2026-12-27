@@ -20,9 +20,10 @@ defmodule HangukoWeb.StudyLive do
 
   import HangukoWeb.StudyComponents
 
-  alias Hanguko.{Audio, Content, Korean, SRS}
+  alias Hanguko.{Content, Korean, SRS}
   alias Hanguko.Content.Item
   alias Hanguko.SRS.Queue
+  alias HangukoWeb.AudioHook
 
   # Time spent looking at a card is capped (the learner may have walked away).
   @max_duration_ms 60_000
@@ -148,9 +149,32 @@ defmodule HangukoWeb.StudyLive do
   end
 
   attr :entry, :map, required: true
+  attr :audio, :map, required: true
+  attr :remote, :boolean, required: true
+  attr :settings, :any, required: true
+
+  defp speak(assigns) do
+    ~H"""
+    <.speak_button
+      id="study-speak"
+      item={@entry.item}
+      audio={@audio}
+      remote={@remote}
+      rate={@settings.tts_rate}
+      size="lg"
+      data-primary-speak
+    />
+    """
+  end
+
+  attr :entry, :map, required: true
   attr :revealed, :boolean, required: true
   attr :settings, :any, required: true
-  attr :audio, :map, required: true, doc: "stored clips by text, from Hanguko.Audio.urls_for/2"
+
+  attr :audio, :map,
+    required: true,
+    doc: "stored clips by text, from HangukoWeb.AudioHook.urls_for/1"
+
   attr :remote, :boolean, required: true
   attr :deck_title, :string, default: nil
   attr :typed, :boolean, default: false, doc: "ask for the answer to be typed"
@@ -223,15 +247,7 @@ defmodule HangukoWeb.StudyLive do
               <.korean class="text-5xl leading-tight font-medium sm:text-6xl">
                 {@entry.item.korean}
               </.korean>
-              <.speak_button
-                id="study-speak"
-                text={Item.speech_text(@entry.item)}
-                audio={@audio[Item.speech_text(@entry.item)]}
-                remote={@remote}
-                rate={@settings.tts_rate}
-                size="lg"
-                data-primary-speak
-              />
+              <.speak entry={@entry} audio={@audio} remote={@remote} settings={@settings} />
             </div>
         <% end %>
       </div>
@@ -246,30 +262,14 @@ defmodule HangukoWeb.StudyLive do
           <% @entry.template == :cloze -> %>
             <div class="flex items-center justify-center gap-2">
               <.cloze_sentence item={@entry.item} reveal />
-              <.speak_button
-                id="study-speak"
-                text={@entry.item.korean}
-                audio={@audio[@entry.item.korean]}
-                remote={@remote}
-                rate={@settings.tts_rate}
-                size="lg"
-                data-primary-speak
-              />
+              <.speak entry={@entry} audio={@audio} remote={@remote} settings={@settings} />
             </div>
           <% @entry.template == :recall -> %>
             <div class="flex items-center justify-center gap-2">
               <.korean class="text-4xl leading-tight font-medium sm:text-5xl">
                 {@entry.item.korean}
               </.korean>
-              <.speak_button
-                id="study-speak"
-                text={Item.speech_text(@entry.item)}
-                audio={@audio[Item.speech_text(@entry.item)]}
-                remote={@remote}
-                rate={@settings.tts_rate}
-                size="lg"
-                data-primary-speak
-              />
+              <.speak entry={@entry} audio={@audio} remote={@remote} settings={@settings} />
             </div>
             <p
               :if={@settings.show_romanization && @entry.item.romanization}
@@ -625,7 +625,7 @@ defmodule HangukoWeb.StudyLive do
 
   defp show_entry(socket, entry, upcoming \\ nil) do
     next_text = upcoming && Item.speech_text(upcoming.item)
-    audio = Audio.urls_for(spoken_texts(entry) ++ List.wrap(next_text))
+    audio = AudioHook.urls_for([entry, upcoming])
 
     socket
     |> assign(:entry, entry)
@@ -640,12 +640,6 @@ defmodule HangukoWeb.StudyLive do
     )
     |> assign(:shown_at, System.monotonic_time(:millisecond))
   end
-
-  # Every text one card might pronounce, looked up in one go when the card is
-  # shown. A card's two sides don't always say the same thing - a jamo card
-  # speaks its example syllable while a cloze card speaks the whole sentence -
-  # and the back is rendered before the learner reveals it.
-  defp spoken_texts(%{item: item}), do: Enum.uniq([Item.speech_text(item), item.korean])
 
   # When only learning cards remain for later today, check back when the
   # next one enters the learn-ahead window.
