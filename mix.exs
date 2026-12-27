@@ -54,6 +54,11 @@ defmodule Hanguko.MixProject do
           Hanguko.Content.GrammarPoint,
           Hanguko.Content.GrammarProgress,
           Hanguko.Content.Importer,
+          Hanguko.Content.Importer.Applier,
+          Hanguko.Content.Importer.Loader,
+          Hanguko.Content.Importer.Pack,
+          Hanguko.Content.Importer.Planner,
+          Hanguko.Content.Importer.Validator,
           Hanguko.Content.Item,
           Hanguko.Content.Queries
         ],

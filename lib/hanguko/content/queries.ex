@@ -142,6 +142,15 @@ defmodule Hanguko.Content.Queries do
 
   ## Importing
 
+  @doc "All decks (including retired), for diffing against incoming content packs."
+  def all_decks, do: from(d in Deck, as: :deck)
+
+  @doc "All items (including retired), for diffing against incoming content packs."
+  def all_items, do: from(i in Item, as: :item)
+
+  @doc "All grammar points (including retired), for diffing against incoming content packs."
+  def all_grammar_points, do: from(g in GrammarPoint, as: :grammar_point)
+
   @doc """
   Active decks whose slug isn't among `slugs`: those that have left the
   packs, which the importer retires.
