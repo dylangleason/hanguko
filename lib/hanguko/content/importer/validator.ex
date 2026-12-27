@@ -1,0 +1,252 @@
+defmodule Hanguko.Content.Importer.Validator do
+  @moduledoc """
+  Validates shape, keys, defaults, and variant links of content packs.
+  """
+  alias Hanguko.Content.Importer.Pack
+
+  @top_level_keys ~w(deck defaults items grammar)
+  @deck_keys ~w(slug title title_ko kind level position description)
+  @item_keys ~w(key kind korean romanization meaning part_of_speech hint notes tags metadata cloze)
+  @grammar_keys ~w(slug title pattern summary level position explanation formation examples)
+
+  @deck_defaults %{"title_ko" => nil, "description" => nil, "level" => 1, "position" => 0}
+  @item_defaults %{
+    "romanization" => nil,
+    "part_of_speech" => nil,
+    "hint" => nil,
+    "notes" => nil,
+    "cloze" => nil,
+    "tags" => [],
+    "metadata" => %{}
+  }
+
+  @doc """
+  Validates a list of raw packs loaded from disk.
+
+  Returns `{:ok, validated_packs}` or `{:error, messages}`.
+  """
+  def validate(raw_packs) when is_list(raw_packs) do
+    results = Enum.map(raw_packs, &validate_pack/1)
+
+    case Enum.flat_map(results, fn
+           {:error, errors} -> errors
+           {:ok, _} -> []
+         end) do
+      [] -> {:ok, Enum.map(results, fn {:ok, pack} -> pack end)}
+      errors -> {:error, errors}
+    end
+  end
+
+  @doc """
+  Validates a single raw pack map `%{file: file_name, doc: parsed_yaml}`.
+  """
+  def validate_pack(%{file: name, doc: %{"deck" => deck} = doc}) when is_map(deck) do
+    defaults = Map.get(doc, "defaults") || %{}
+    raw_items = Map.get(doc, "items") || []
+    raw_grammar = Map.get(doc, "grammar") || []
+
+    # Anything that isn't shaped like a pack is reported on its own:
+    # there is nothing to walk through afterwards.
+    case shape_errors(name, raw_items, raw_grammar) do
+      [] ->
+        errors =
+          unknown_keys(doc, @top_level_keys, name) ++
+            unknown_keys(deck, @deck_keys, "#{name}: deck") ++
+            unknown_keys(defaults, @item_keys, "#{name}: defaults")
+
+        deck_attrs = @deck_defaults |> Map.merge(deck) |> Map.put("retired", false)
+        slug = to_string(deck["slug"])
+
+        items =
+          raw_items
+          |> Enum.with_index(1)
+          |> Enum.map(fn {raw, i} ->
+            build_item(raw, i, "#{name}: item #{i}", defaults, slug)
+          end)
+
+        grammar =
+          build_grammar(raw_grammar, defaults, slug, name, length(items), deck_attrs["level"])
+
+        pack = %{file: name, slug: slug, deck: deck_attrs, items: items, grammar: grammar}
+        all_items = Pack.all_items(pack)
+
+        item_errors =
+          Enum.flat_map(all_items, &elem(&1, 2)) ++
+            variant_errors(all_items, slug) ++
+            Enum.flat_map(grammar, & &1.errors)
+
+        case errors ++ item_errors do
+          [] -> {:ok, pack}
+          errors -> {:error, errors}
+        end
+
+      errors ->
+        {:error, errors}
+    end
+  end
+
+  def validate_pack(%{file: name}) do
+    {:error, ["#{name}: expected a top-level `deck` map"]}
+  end
+
+  defp build_item(raw, position, what, defaults, slug) when is_map(raw) do
+    attrs = @item_defaults |> Map.merge(defaults) |> Map.merge(raw)
+    key = attrs["key"] || attrs["korean"]
+    source_key = if key, do: "#{slug}/#{key}", else: "#{slug}/##{position}"
+    label = "#{what} (#{key || "no key"})"
+
+    attrs =
+      attrs
+      |> Map.delete("key")
+      |> Map.merge(%{"source_key" => source_key, "position" => position, "retired" => false})
+      |> qualify_variant(slug)
+
+    {label, attrs, unknown_keys(raw, @item_keys, label)}
+  end
+
+  defp build_item(_raw, _position, what, _defaults, _slug),
+    do: {nil, nil, ["#{what} must be a map"]}
+
+  # A pack names a variant by the other item's key; it is stored as that
+  # item's full source key, so it stays unambiguous across decks.
+  defp qualify_variant(%{"metadata" => %{"variant_of" => key} = metadata} = attrs, slug)
+       when is_binary(key) or is_integer(key) do
+    %{attrs | "metadata" => %{metadata | "variant_of" => "#{slug}/#{key}"}}
+  end
+
+  defp qualify_variant(attrs, _slug), do: attrs
+
+  # Variants are shown next to each other, so each must name a different
+  # item in the same pack: one of its plain items or grammar examples. A
+  # pair is linked from one side only; linked from both, each form would be
+  # listed twice.
+  defp variant_errors(items, slug) do
+    {order, targets} =
+      items
+      |> Enum.with_index()
+      |> Enum.reduce({%{}, %{}}, fn
+        {{_label, %{"source_key" => key} = attrs, _errors}, index}, {order, targets} ->
+          order = Map.put(order, key, index)
+
+          targets =
+            case attrs do
+              %{"metadata" => %{"variant_of" => target}} when is_binary(target) ->
+                Map.put(targets, key, target)
+
+              _ ->
+                targets
+            end
+
+          {order, targets}
+
+        _other, acc ->
+          acc
+      end)
+
+    Enum.flat_map(items, fn
+      {label, %{"source_key" => key, "metadata" => %{"variant_of" => target}}, _errors}
+      when is_binary(target) ->
+        cond do
+          target == key ->
+            ["#{label}: variant_of can't point at the item itself"]
+
+          # Reported once, on the later item of the pair.
+          targets[target] == key and order[target] < order[key] ->
+            other = String.replace_prefix(target, slug <> "/", "")
+
+            [
+              "#{label}: variant_of #{inspect(other)} already names this item as its variant; " <>
+                "link the pair from one side only"
+            ]
+
+          Map.has_key?(order, target) ->
+            []
+
+          true ->
+            key = String.replace_prefix(target, slug <> "/", "")
+            ["#{label}: variant_of #{inspect(key)} is not an item in this deck"]
+        end
+
+      {label, %{"metadata" => %{"variant_of" => target}}, _errors} when not is_nil(target) ->
+        ["#{label}: variant_of must be the key of another item"]
+
+      _ ->
+        []
+    end)
+  end
+
+  defp shape_errors(file, items, grammar) do
+    cond do
+      not is_list(items) -> ["#{file}: `items` must be a list"]
+      not is_list(grammar) -> ["#{file}: `grammar` must be a list"]
+      items == [] and grammar == [] -> ["#{file}: needs `items`, `grammar`, or both"]
+      true -> []
+    end
+  end
+
+  # Each grammar point becomes a lesson plus, from its `examples`, sentence
+  # items in the same deck. Their positions continue after the plain items.
+  defp build_grammar(raw_grammar, defaults, slug, file, item_count, deck_level) do
+    {points, _} =
+      Enum.map_reduce(Enum.with_index(raw_grammar, 1), item_count, fn {raw, index}, position ->
+        build_point(raw, index, position, defaults, slug, file, deck_level)
+      end)
+
+    points
+  end
+
+  defp build_point(raw, index, position, defaults, slug, file, deck_level) when is_map(raw) do
+    label = "#{file}: grammar #{index} (#{raw["slug"] || "no slug"})"
+    examples = List.wrap(raw["examples"])
+
+    attrs =
+      raw
+      |> Map.delete("examples")
+      |> Map.put("retired", false)
+      # A point sits at its deck's level, in file order, unless it says
+      # otherwise.
+      |> Map.put_new("level", deck_level)
+      |> Map.put_new("position", index)
+
+    built =
+      examples
+      |> Enum.with_index(1)
+      |> Enum.map(fn {example, i} ->
+        example = if is_map(example), do: Map.put_new(example, "kind", "sentence"), else: example
+        build_item(example, position + i, "#{label} example #{i}", defaults, slug)
+      end)
+
+    errors =
+      unknown_keys(raw, @grammar_keys, label) ++
+        if examples == [], do: ["#{label}: needs at least one example"], else: []
+
+    point = %{
+      label: label,
+      slug: to_string(raw["slug"]),
+      attrs: attrs,
+      examples: built,
+      errors: errors
+    }
+
+    {point, position + length(examples)}
+  end
+
+  defp build_point(_raw, index, position, _defaults, _slug, file, _deck_level) do
+    point = %{
+      label: nil,
+      slug: nil,
+      attrs: nil,
+      examples: [],
+      errors: ["#{file}: grammar #{index} must be a map"]
+    }
+
+    {point, position}
+  end
+
+  defp unknown_keys(map, allowed, label) do
+    case Map.keys(map) -- allowed do
+      [] -> []
+      keys -> ["#{label}: unknown keys #{Enum.join(keys, ", ")}"]
+    end
+  end
+end
