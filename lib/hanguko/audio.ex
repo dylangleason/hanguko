@@ -63,14 +63,14 @@ defmodule Hanguko.Audio do
 
   Takes the same `:provider` option as `clip_key/2`.
   """
-  def enabled?(opts \\ []), do: not is_nil(get_provider(opts))
+  def enabled?(opts \\ []), do: match?({:ok, _, _}, enabled_provider(opts))
 
   @doc """
   Returns whether the learner in `scope` could get synthesized audio at all:
-  signed in, with a provider configured. This is the first two checks
-  `speak/4` makes, named once so a caller deciding whether to offer a speak
-  button - `HangukoWeb.AudioHook` - doesn't keep its own copy that can drift
-  from the real checks.
+  signed in, with a provider configured. This mirrors the authentication and
+  provider checks `speak/4` makes (checks 2 and 3), named once so a caller
+  deciding whether to offer a speak button - `HangukoWeb.AudioHook` - doesn't
+  keep its own copy that can drift from the real checks.
 
   Doesn't check the rate limit, the monthly budget, or whether a clip already
   exists - those depend on the text being spoken and are resolved only by
@@ -146,14 +146,14 @@ defmodule Hanguko.Audio do
        request counts itself, so one long text can't step over the cap. The cap
        is shared rather than per learner, so this is the one error here that
        isn't about the caller: see `characters_used/1`
-    7. `ensure_clip/2` with `source: :on_demand` and this user recorded
+    7. synthesis with `source: :on_demand` and this user recorded
 
   Checks 2 and 3 are `available?/2` in disguise, kept as separate clauses only
   so each can report its own reason; `available?/2` itself is for a caller
   that only wants the yes-or-no, such as `HangukoWeb.AudioHook` deciding
   whether to offer a speak button.
 
-  Anything `ensure_clip/2` reports comes back unchanged, including
+  Anything synthesis reports comes back unchanged, including
   `{:error, :invalid_text}` and provider or storage failures. Every error is
   something the caller can act on by falling back to browser speech, which is
   why none of them raise.
@@ -181,25 +181,27 @@ defmodule Hanguko.Audio do
   def speak(nil, _text, _now, _opts), do: {:error, :unauthenticated}
   def speak(%Scope{user: nil}, _text, _now, _opts), do: {:error, :unauthenticated}
 
-  def speak(%Scope{user: user} = scope, text, now, opts) do
-    if available?(scope, opts) do
-      key = clip_key(text, opts)
-      clip = get_clip(key)
-      storage = get_storage(opts)
+  def speak(%Scope{user: user}, text, now, opts) do
+    with {:ok, provider, opts} <- enabled_provider(opts),
+         key = clip_key(text, opts),
+         storage = get_storage(opts),
+         {:ok, clip} <- fetch_or_write_clip(user, text, key, provider, now, opts) do
+      {:ok, storage.url(clip.storage_path)}
+    end
+  end
 
-      if is_nil(clip) do
+  defp fetch_or_write_clip(user, text, key, provider, now, opts) do
+    case get_clip(key) do
+      nil ->
         opts = Keyword.merge(opts, requested_by_id: user.id, source: :on_demand)
 
         with :ok <- RateLimiter.take(user.id, now, Keyword.get(opts, :limiter, [])),
-             :ok <- check_budget(text, now, opts),
-             {:ok, clip} <- ensure_clip(text, opts) do
-          {:ok, clip.storage_path |> storage.url()}
+             :ok <- check_budget(text, now, opts) do
+          write_clip(text, key, provider, opts)
         end
-      else
-        {:ok, clip.storage_path |> storage.url()}
-      end
-    else
-      {:error, :disabled}
+
+      clip ->
+        {:ok, clip}
     end
   end
 
@@ -284,19 +286,12 @@ defmodule Hanguko.Audio do
       batch task can pick a backend without touching the application config
   """
   def ensure_clip(text, opts \\ []) do
-    case get_provider(opts) do
-      nil ->
-        {:error, :disabled}
-
-      provider ->
-        key = clip_key(text, opts)
-        clip = get_clip(key)
-
-        if is_nil(clip) do
-          write_clip(text, key, provider, opts)
-        else
-          {:ok, clip}
-        end
+    with {:ok, provider, opts} <- enabled_provider(opts),
+         key = clip_key(text, opts) do
+      case get_clip(key) do
+        nil -> write_clip(text, key, provider, opts)
+        clip -> {:ok, clip}
+      end
     end
   end
 
@@ -400,25 +395,20 @@ defmodule Hanguko.Audio do
   `:requested_by_id`, which belong to the row that already exists.
   """
   def rewrite_clip(%Clip{} = clip, opts \\ []) do
-    case get_provider(opts) do
-      nil ->
-        {:error, :disabled}
-
-      provider ->
-        with true <- provider.name() == clip.provider and get_voice(opts) == clip.voice,
-             {:ok, %{data: data, content_type: content_type, path: path}} <-
-               store_clip(clip.text, clip.voice, clip.key, provider, get_storage(opts)) do
-          clip
-          |> Clip.rewrite_changeset(%{
-            byte_size: byte_size(data),
-            content_type: content_type,
-            storage_path: path
-          })
-          |> Repo.update()
-        else
-          false -> {:error, :provider_mismatch}
-          {:error, reason} -> {:error, reason}
-        end
+    with {:ok, provider, opts} <- enabled_provider(opts),
+         true <- provider.name() == clip.provider and get_voice(opts) == clip.voice,
+         {:ok, %{data: data, content_type: content_type, path: path}} <-
+           store_clip(clip.text, clip.voice, clip.key, provider, get_storage(opts)) do
+      clip
+      |> Clip.rewrite_changeset(%{
+        byte_size: byte_size(data),
+        content_type: content_type,
+        storage_path: path
+      })
+      |> Repo.update()
+    else
+      false -> {:error, :provider_mismatch}
+      {:error, reason} -> {:error, reason}
     end
   end
 
@@ -454,6 +444,13 @@ defmodule Hanguko.Audio do
   end
 
   defp valid_text?(text), do: String.length(canonical(text)) <= 200 and Korean.text?(text)
+
+  defp enabled_provider(opts) do
+    case get_provider(opts) do
+      nil -> {:error, :disabled}
+      provider -> {:ok, provider, Keyword.put(opts, :provider, provider)}
+    end
+  end
 
   defp get_provider(opts), do: Keyword.get_lazy(opts, :provider, &configured_provider/0)
 

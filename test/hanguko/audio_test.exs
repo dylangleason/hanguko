@@ -325,6 +325,41 @@ defmodule Hanguko.AudioTest do
       assert user.id == clip.requested_by_id
     end
 
+    test "queries for the clip key only once on a miss", %{scope: scope, opts: opts} do
+      text = "단일조회"
+      key = Audio.clip_key(text, opts)
+      test_pid = self()
+      handler_id = "test-clip-lookup-#{System.unique_integer([:positive])}"
+
+      :telemetry.attach(
+        handler_id,
+        [:hanguko, :repo, :query],
+        fn _event, _measurements, metadata, _config ->
+          if String.contains?(metadata.query, "audio_clips") and
+               metadata[:params] == [key] do
+            send(test_pid, :clip_key_queried)
+          end
+        end,
+        nil
+      )
+
+      on_exit(fn -> :telemetry.detach(handler_id) end)
+
+      assert {:ok, _url} = Audio.speak(scope, text, @now, opts)
+      :telemetry.detach(handler_id)
+
+      key |> query_clip() |> remove_on_exit()
+
+      assert_received :clip_key_queried
+      refute_received :clip_key_queried
+    end
+
+    test "passes provider errors through on a miss", %{scope: scope, opts: opts} do
+      opts = Keyword.put(opts, :provider, Failing)
+
+      assert {:error, :synthesis_failed} == Audio.speak(scope, "안녕하세요", @now, opts)
+    end
+
     test "returns :unauthenticated without a signed-in user", %{opts: opts} do
       assert {:error, :unauthenticated} == Audio.speak(nil, "안녕하세요", @now, opts)
       assert {:error, :unauthenticated} == Audio.speak(%Scope{user: nil}, "안녕하세요", @now, opts)
