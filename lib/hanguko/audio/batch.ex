@@ -47,8 +47,7 @@ defmodule Hanguko.Audio.Batch do
     texts = Enum.uniq_by(texts, &Audio.canonical/1)
 
     if Audio.enabled?(opts) do
-      stored = Audio.urls_for(texts, opts)
-      missing = Enum.reject(texts, &Map.has_key?(stored, &1))
+      missing = missing_texts(texts, opts)
 
       %{texts: missing, characters: characters(missing)}
     else
@@ -66,9 +65,10 @@ defmodule Hanguko.Audio.Batch do
   is involved for the same reason.
 
   Pass everything worth pronouncing; the misses are worked out here with
-  `pending/2`. That is what makes the two counts mean what they say - `generated`
-  is clips bought, `skipped` is texts that already had one - and it is why a
-  second run reports `generated: 0` rather than counting cache hits as work.
+  `pending/2`, unless passed precomputed via `:missing`. That is what makes
+  the two counts mean what they say - `generated` is clips bought, `skipped`
+  is texts that already had one - and it is why a second run reports
+  `generated: 0` rather than counting cache hits as work.
 
   Runs #{@max_concurrency} texts at a time by default. The provider is a
   network call with retries, so some concurrency matters; too much invites the
@@ -78,12 +78,12 @@ defmodule Hanguko.Audio.Batch do
   Options: those of `Hanguko.Audio.ensure_clip/2`, plus
 
     * `:max_concurrency` - how many texts to synthesize at once
+    * `:missing` - precomputed list of missing texts from `pending/2`, skipping
+      the check for already-stored clips
   """
   def generate(texts, opts \\ []) do
-    texts = Enum.uniq_by(texts, &Audio.canonical/1)
-
     if Audio.enabled?(opts) do
-      %{texts: missing} = pending(texts, opts)
+      {texts, missing, opts} = resolve_missing(texts, opts)
       opts = Keyword.put(opts, :source, :batch)
 
       {generated, failed} =
@@ -91,6 +91,7 @@ defmodule Hanguko.Audio.Batch do
 
       %{generated: generated, skipped: length(texts) - length(missing), failed: failed}
     else
+      texts = Enum.uniq_by(texts, &Audio.canonical/1)
       %{generated: 0, skipped: 0, failed: Enum.map(texts, &{&1, :disabled})}
     end
   end
@@ -118,6 +119,32 @@ defmodule Hanguko.Audio.Batch do
       |> tally(opts, fn clip -> {clip.text, Audio.rewrite_clip(clip, opts)} end)
 
     %{repaired: repaired, failed: failed}
+  end
+
+  defp resolve_missing(texts, opts) do
+    case Keyword.pop(opts, :missing) do
+      {nil, opts} ->
+        texts = Enum.uniq_by(texts, &Audio.canonical/1)
+        {texts, missing_texts(texts, opts), opts}
+
+      {missing, opts} when is_list(missing) ->
+        canonical_map = Map.new(texts, fn text -> {Audio.canonical(text), text} end)
+
+        missing =
+          missing
+          |> Enum.uniq_by(&Audio.canonical/1)
+          |> Enum.filter(&Map.has_key?(canonical_map, Audio.canonical(&1)))
+
+        {Map.values(canonical_map), missing, opts}
+
+      {invalid, _opts} ->
+        raise ArgumentError, "expected :missing to be a list of texts, got: #{inspect(invalid)}"
+    end
+  end
+
+  defp missing_texts(texts, opts) do
+    stored = Audio.urls_for(texts, opts)
+    Enum.reject(texts, &Map.has_key?(stored, &1))
   end
 
   # Runs `fun` over `items` with bounded concurrency, counting the successes
