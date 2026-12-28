@@ -14,14 +14,8 @@ defmodule Mix.Tasks.Hanguko.Audio.GenerateTest do
   setup do
     shell = Mix.shell()
     Mix.shell(Mix.Shell.Process)
-
-    on_exit(fn ->
-      Mix.shell(shell)
-
-      for %Clip{storage_path: path} <- Repo.all(Clip) do
-        path |> Local.full_path() |> File.rm_rf!()
-      end
-    end)
+    on_exit(fn -> Mix.shell(shell) end)
+    clean_clip_storage_on_exit()
 
     deck = deck_fixture()
     item_fixture(deck, korean: "어머니")
@@ -65,6 +59,7 @@ defmodule Mix.Tasks.Hanguko.Audio.GenerateTest do
       Generate.run([])
 
       assert_received {:mix_shell, :info, [plan]}
+      assert_received {Fake, :synthesize, _, _}
       assert_received {:mix_shell, :info, [result]}
 
       assert plan =~ "2"
@@ -145,11 +140,5 @@ defmodule Mix.Tasks.Hanguko.Audio.GenerateTest do
 
   test "rejects an unknown switch" do
     assert_raise OptionParser.ParseError, fn -> Generate.run(["--nope"]) end
-  end
-
-  defp put_audio_env(key, value) do
-    audio = Application.fetch_env!(:hanguko, Hanguko.Audio)
-    Application.put_env(:hanguko, Hanguko.Audio, Keyword.put(audio, key, value))
-    on_exit(fn -> Application.put_env(:hanguko, Hanguko.Audio, audio) end)
   end
 end

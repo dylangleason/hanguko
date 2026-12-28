@@ -58,19 +58,23 @@ defmodule Mix.Tasks.Hanguko.Audio.Generate do
     if opts[:verify], do: repair(), else: generate(opts[:dry_run])
   end
 
-  defp generate(dry_run?) do
-    texts = Content.speech_texts()
-    %{texts: missing, characters: characters} = Batch.pending(texts)
+  defp generate(true) do
+    %{texts: missing, characters: characters} = Content.speech_texts() |> Batch.pending()
 
     Mix.shell().info("#{length(missing)} clips to generate, #{characters} characters")
+  end
 
-    unless dry_run? do
-      %{generated: generated, skipped: skipped, failed: failed} =
-        Batch.generate(texts, missing: missing)
+  defp generate(_dry_run) do
+    summary =
+      Content.speech_texts()
+      |> Batch.run(
+        on_pending: fn %{texts: missing, characters: characters} ->
+          Mix.shell().info("#{length(missing)} clips to generate, #{characters} characters")
+        end
+      )
 
-      Mix.shell().info("  #{generated} generated, #{skipped} already stored")
-      report(failed)
-    end
+    Mix.shell().info("  #{summary.generated} generated, #{summary.skipped} already stored")
+    report(summary.failed)
   end
 
   defp repair do

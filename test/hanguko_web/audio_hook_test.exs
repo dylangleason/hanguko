@@ -278,10 +278,4 @@ defmodule HangukoWeb.AudioHookTest do
       end
     end
   end
-
-  defp put_audio_env(key, value) do
-    audio = Application.fetch_env!(:hanguko, Hanguko.Audio)
-    Application.put_env(:hanguko, Hanguko.Audio, Keyword.put(audio, key, value))
-    on_exit(fn -> Application.put_env(:hanguko, Hanguko.Audio, audio) end)
-  end
 end

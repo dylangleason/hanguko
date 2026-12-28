@@ -86,17 +86,17 @@ defmodule Hanguko.Release do
     {:ok, _, _} =
       Ecto.Migrator.with_repo(Hanguko.Repo, fn _repo ->
         if Audio.enabled?() do
-          texts = Content.speech_texts()
-          %{texts: missing, characters: characters} = Batch.pending(texts)
+          summary =
+            Content.speech_texts()
+            |> Batch.run(
+              on_pending: fn %{texts: missing, characters: characters} ->
+                IO.puts("Generating #{length(missing)} clips (#{characters} characters)")
+              end
+            )
 
-          IO.puts("Generating #{length(missing)} clips (#{characters} characters)")
+          IO.puts("  #{summary.generated} generated, #{summary.skipped} already stored")
 
-          %{generated: generated, skipped: skipped, failed: failed} =
-            Batch.generate(texts, missing: missing)
-
-          IO.puts("  #{generated} generated, #{skipped} already stored")
-
-          for {text, reason} <- failed do
+          for {text, reason} <- summary.failed do
             IO.puts("  failed: #{text} (#{inspect(reason)})")
           end
         else

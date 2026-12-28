@@ -183,6 +183,88 @@ defmodule Hanguko.Audio.BatchTest do
     end
   end
 
+  describe "run/2" do
+    test "synthesizes missing clips and returns a complete summary" do
+      clip_fixture("어머니")
+
+      assert %{
+               missing: ["아버지"],
+               characters: 3,
+               generated: 1,
+               skipped: 1,
+               failed: []
+             } = Batch.run(["어머니", "아버지"])
+
+      assert_received {Fake, :synthesize, "아버지", "test-voice"}
+      refute_received {Fake, :synthesize, "어머니", _}
+    end
+
+    test "invokes :on_pending callback before generating" do
+      test_pid = self()
+
+      assert %{generated: 1} =
+               Batch.run(["어머니"],
+                 on_pending: fn pending ->
+                   send(test_pid, {:on_pending_called, pending})
+                 end
+               )
+
+      assert_received {:on_pending_called, %{texts: ["어머니"], characters: 3}}
+      assert_received {Fake, :synthesize, "어머니", "test-voice"}
+    end
+
+    test "accepts precomputed :missing list" do
+      clip_fixture("어머니")
+
+      assert %{
+               missing: ["아버지"],
+               characters: 3,
+               generated: 1,
+               skipped: 1,
+               failed: []
+             } = Batch.run(["어머니", "아버지"], missing: ["아버지"])
+
+      assert_received {Fake, :synthesize, "아버지", "test-voice"}
+      refute_received {Fake, :synthesize, "어머니", _}
+    end
+
+    test "raises ArgumentError on invalid :missing option" do
+      assert_raise ArgumentError, fn ->
+        Batch.run(["어머니"], missing: "invalid")
+      end
+    end
+
+    test "reports failed clips in summary.failed" do
+      assert %{
+               missing: ["어머니"],
+               characters: 3,
+               generated: 0,
+               skipped: 0,
+               failed: [{"어머니", :synthesis_failed}]
+             } = Batch.run(["어머니"], provider: Failing)
+    end
+
+    test "is empty for no texts" do
+      assert %{
+               missing: [],
+               characters: 0,
+               generated: 0,
+               skipped: 0,
+               failed: []
+             } == Batch.run([])
+    end
+
+    test "reports failure when audio is disabled" do
+      assert %{
+               missing: [],
+               characters: 0,
+               generated: 0,
+               skipped: 0,
+               failed: [{"어머니", :disabled}]
+             } = Batch.run(["어머니"], provider: nil)
+    end
+  end
+
   describe "repair/1" do
     test "re-synthesizes a clip whose audio is gone" do
       clip = clip_fixture("어머니")

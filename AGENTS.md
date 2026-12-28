@@ -67,7 +67,7 @@ Rules for writing it:
 
 ### Git and GitHub guidelines
 
-- **Git** — Branch feature branches off `main` before beginning new work. Squash commits into a single commit using the `/conventional-commit` skill. Leave pushing to the user (do not push to remote)
+- **Git** — **Never commit directly to `main`**. Always create and switch to a feature branch off `main` (e.g. `feat/...`, `fix/...`, `refactor/...`) before writing code or making any commits. Squash commits into a single commit using the `/conventional-commit` skill. Leave pushing to the user (do not push to remote)
 - **GitHub** — Read and write issues in the issue tracker using `GITHUB_URL`. Pull requests are disabled for agents; draft the commit message using `/clean-technical-prose` for the user to create the PR
 
 <!-- usage-rules-start -->

@@ -97,6 +97,50 @@ defmodule Hanguko.Audio.Batch do
   end
 
   @doc """
+  Runs `pending/2` and `generate/2` for `texts`, returning
+  `%{missing: [text], characters: n, generated: n, skipped: n, failed: [{text, reason}]}`.
+
+  This is what `mix hanguko.audio.generate` and
+  `Hanguko.Release.generate_audio/0` call to do their work in one step. The
+  sequence is always the same: find what is missing, count the characters to be
+  spent, notify `:on_pending` if provided, and synthesize the missing clips.
+
+  Options: those of `generate/2`, plus
+
+    * `:on_pending` - an optional 1-arity function called with
+      `%{texts: missing, characters: characters}` before synthesis begins
+  """
+  def run(texts, opts \\ []) do
+    {missing, characters, opts} =
+      case Keyword.pop(opts, :missing) do
+        {nil, opts} ->
+          %{texts: missing, characters: characters} = pending(texts, opts)
+          {missing, characters, opts}
+
+        {missing, opts} when is_list(missing) ->
+          canonical_map = Map.new(texts, fn text -> {Audio.canonical(text), text} end)
+
+          missing =
+            missing
+            |> Enum.uniq_by(&Audio.canonical/1)
+            |> Enum.filter(&Map.has_key?(canonical_map, Audio.canonical(&1)))
+
+          {missing, characters(missing), opts}
+
+        {invalid, _opts} ->
+          raise ArgumentError, "expected :missing to be a list of texts, got: #{inspect(invalid)}"
+      end
+
+    if on_pending = opts[:on_pending] do
+      on_pending.(%{texts: missing, characters: characters})
+    end
+
+    results = generate(texts, Keyword.put(opts, :missing, missing))
+
+    Map.merge(results, %{missing: missing, characters: characters})
+  end
+
+  @doc """
   Re-synthesizes every clip whose audio has gone missing from storage,
   returning `%{repaired: n, failed: [{text, reason}]}`.
 
