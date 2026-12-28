@@ -91,7 +91,8 @@ defmodule Hanguko.Release do
 
           IO.puts("Generating #{length(missing)} clips (#{characters} characters)")
 
-          %{generated: generated, skipped: skipped, failed: failed} = Batch.generate(texts)
+          %{generated: generated, skipped: skipped, failed: failed} =
+            Batch.generate(texts, missing: missing)
 
           IO.puts("  #{generated} generated, #{skipped} already stored")
 

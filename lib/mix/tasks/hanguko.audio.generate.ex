@@ -65,7 +65,8 @@ defmodule Mix.Tasks.Hanguko.Audio.Generate do
     Mix.shell().info("#{length(missing)} clips to generate, #{characters} characters")
 
     unless dry_run? do
-      %{generated: generated, skipped: skipped, failed: failed} = Batch.generate(texts)
+      %{generated: generated, skipped: skipped, failed: failed} =
+        Batch.generate(texts, missing: missing)
 
       Mix.shell().info("  #{generated} generated, #{skipped} already stored")
       report(failed)

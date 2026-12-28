@@ -141,6 +141,46 @@ defmodule Hanguko.Audio.BatchTest do
     test "is empty for no texts" do
       assert %{generated: 0, skipped: 0, failed: []} == Batch.generate([])
     end
+
+    test "accepts precomputed missing texts to avoid re-checking storage" do
+      clip_fixture("어머니")
+      %{texts: missing} = Batch.pending(["어머니", "아버지"])
+
+      assert %{generated: 1, skipped: 1, failed: []} =
+               Batch.generate(["어머니", "아버지"], missing: missing)
+
+      assert_received {Fake, :synthesize, "아버지", "test-voice"}
+      refute_received {Fake, :synthesize, "어머니", _}
+    end
+
+    test "deduplicates precomputed missing texts to prevent concurrent double-spend" do
+      assert %{generated: 1, skipped: 0, failed: []} =
+               Batch.generate(["어머니"], missing: ["어머니", "어머니"])
+
+      assert_received {Fake, :synthesize, "어머니", "test-voice"}
+      refute_received {Fake, :synthesize, _, _}
+    end
+
+    test "ignores precomputed missing texts not in texts" do
+      assert %{generated: 0, skipped: 1, failed: []} =
+               Batch.generate(["어머니"], missing: ["아버지"])
+
+      refute_received {Fake, :synthesize, _, _}
+    end
+
+    test "deduplicates texts by canonical form even when missing is precomputed" do
+      assert %{generated: 1, skipped: 0, failed: []} =
+               Batch.generate(["안녕 하세요", "안녕  하세요"], missing: ["안녕 하세요"])
+
+      assert_received {Fake, :synthesize, "안녕 하세요", "test-voice"}
+      refute_received {Fake, :synthesize, _, _}
+    end
+
+    test "raises on invalid :missing option" do
+      assert_raise ArgumentError, fn ->
+        Batch.generate(["어머니"], missing: "invalid")
+      end
+    end
   end
 
   describe "repair/1" do
