@@ -46,4 +46,26 @@ defmodule Hanguko.AudioFixtures do
       Application.fetch_env!(:hanguko, Hanguko.Audio) |> Keyword.fetch!(value)
     end)
   end
+
+  @doc """
+  Temporarily sets an application environment value for `Hanguko.Audio` during
+  a test, restoring the original value on exit.
+  """
+  def put_audio_env(key, value) do
+    audio = Application.fetch_env!(:hanguko, Hanguko.Audio)
+    Application.put_env(:hanguko, Hanguko.Audio, Keyword.put(audio, key, value))
+    ExUnit.Callbacks.on_exit(fn -> Application.put_env(:hanguko, Hanguko.Audio, audio) end)
+  end
+
+  @doc """
+  Registers an `on_exit` callback to clean up all storage files for clips
+  currently in the database.
+  """
+  def clean_clip_storage_on_exit do
+    ExUnit.Callbacks.on_exit(fn ->
+      for %Clip{storage_path: path} <- Repo.all(Clip) do
+        path |> Audio.Storage.Local.full_path() |> File.rm_rf!()
+      end
+    end)
+  end
 end
