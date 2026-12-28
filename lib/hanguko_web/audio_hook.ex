@@ -97,7 +97,7 @@ defmodule HangukoWeb.AudioHook do
   one batch query.
 
   Accepts a list containing items, decks, maps with an `:item` key (such as SRS
-  queue entries), and `nil` (ignored).
+  queue entries), strings, and `nil` (ignored).
   """
   def urls_for(source) when is_list(source) do
     source
@@ -114,6 +114,7 @@ defmodule HangukoWeb.AudioHook do
   defp text_for(%Item{} = item), do: [Item.speech_text(item)]
   defp text_for(%Deck{items: items}) when is_list(items), do: Enum.map(items, &Item.speech_text/1)
   defp text_for(%{item: %Item{} = item}), do: [Item.speech_text(item)]
+  defp text_for(text) when is_binary(text), do: [text]
   defp text_for(nil), do: []
 
   defp text_for(other),

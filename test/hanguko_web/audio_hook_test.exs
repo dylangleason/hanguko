@@ -252,16 +252,18 @@ defmodule HangukoWeb.AudioHookTest do
              } == socket.assigns.audio
     end
 
-    test "resolves clips from Decks and Queue Entries" do
+    test "resolves clips from Decks, Queue Entries, and raw strings" do
       item = %Item{korean: "사과", kind: :vocab}
       deck = %Deck{items: [item]}
       entry = %{item: %Item{korean: "책", kind: :vocab}}
       clip_apple = clip_fixture("사과")
       clip_book = clip_fixture("책")
+      clip_water = clip_fixture("물")
 
-      urls = AudioHook.urls_for([deck, entry])
+      urls = AudioHook.urls_for([deck, entry, "물"])
       assert urls["사과"] == Local.url(clip_apple.storage_path)
       assert urls["책"] == Local.url(clip_book.storage_path)
+      assert urls["물"] == Local.url(clip_water.storage_path)
     end
 
     test "handles empty sources safely" do
