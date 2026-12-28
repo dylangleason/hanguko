@@ -518,4 +518,134 @@ defmodule Hanguko.Content.ImporterTest do
     assert {:error, [error]} = Importer.import_dir(dir)
     assert error =~ "no content packs"
   end
+
+  @reading_pack """
+  deck:
+    slug: daily-readings
+    title: Daily Readings
+    title_ko: 일상 읽기
+    kind: sentences
+    level: 1
+    position: 1
+  readings:
+    - slug: morning-routine
+      title: Morning Routine
+      title_ko: 아침 일과
+      level: 1
+      position: 1
+      paragraphs:
+        - korean: 저는 아침 일곱 시에 일어납니다.
+          translation: I wake up at seven in the morning.
+        - 물을 한 잔 마십니다.
+  """
+
+  @deck_directory_reading """
+  deck: food
+  readings:
+    - slug: cooking-kimchi
+      title: Cooking Kimchi
+      paragraphs:
+        - korean: 김치를 볶습니다.
+          translation: I fry kimchi.
+  """
+
+  @tag :tmp_dir
+  test "imports readings from pack and normalizes paragraphs", %{tmp_dir: dir} do
+    write_packs(dir, %{"readings/daily.yml" => @reading_pack})
+
+    assert {:ok, stats} = Importer.import_dir(dir)
+    assert stats.decks.created == 1
+    assert stats.readings.created == 1
+
+    reading = Repo.get_by!(Hanguko.Content.Reading, slug: "morning-routine")
+    assert reading.title == "Morning Routine"
+    assert reading.title_ko == "아침 일과"
+    assert reading.level == 1
+    assert reading.position == 1
+    assert length(reading.paragraphs) == 2
+
+    assert Enum.at(reading.paragraphs, 0) == %{
+             "korean" => "저는 아침 일곱 시에 일어납니다.",
+             "translation" => "I wake up at seven in the morning."
+           }
+
+    assert Enum.at(reading.paragraphs, 1) == %{"korean" => "물을 한 잔 마십니다.", "translation" => nil}
+  end
+
+  @tag :tmp_dir
+  test "imports readings from deck directories referencing a deck", %{tmp_dir: dir} do
+    write_packs(dir, %{
+      "vocab/food.yml" => @food,
+      "vocab/food/readings.yml" => @deck_directory_reading
+    })
+
+    assert {:ok, stats} = Importer.import_dir(dir)
+    assert stats.decks.created == 1
+    assert stats.items.created == 3
+    assert stats.readings.created == 1
+
+    food = Repo.get_by!(Deck, slug: "food")
+    reading = Repo.get_by!(Hanguko.Content.Reading, slug: "cooking-kimchi")
+    assert reading.deck_id == food.id
+    assert reading.paragraphs == [%{"korean" => "김치를 볶습니다.", "translation" => "I fry kimchi."}]
+  end
+
+  @tag :tmp_dir
+  test "updates existing readings and retires removed ones", %{tmp_dir: dir} do
+    write_packs(dir, %{"readings.yml" => @reading_pack})
+    assert {:ok, _} = Importer.import_dir(dir)
+
+    updated = String.replace(@reading_pack, "Morning Routine", "My Morning")
+    write_packs(dir, %{"readings.yml" => updated})
+
+    assert {:ok, stats} = Importer.import_dir(dir)
+    assert stats.readings.updated == 1
+    assert stats.readings.unchanged == 0
+    reading = Repo.get_by!(Hanguko.Content.Reading, slug: "morning-routine")
+    assert reading.title == "My Morning"
+
+    # Remove the pack
+    File.rm!(Path.join(dir, "readings.yml"))
+    write_packs(dir, %{"food.yml" => @food})
+
+    assert {:ok, stats} = Importer.import_dir(dir)
+    assert stats.readings.retired == 1
+    assert Repo.get_by!(Hanguko.Content.Reading, slug: "morning-routine").retired == true
+  end
+
+  @tag :tmp_dir
+  test "rejects reading with missing title or invalid slug", %{tmp_dir: dir} do
+    broken = """
+    deck:
+      slug: readings
+      title: Readings
+      kind: sentences
+    readings:
+      - slug: Invalid_Slug
+        title: Valid Title
+        paragraphs:
+          - korean: 내용
+    """
+
+    write_packs(dir, %{"broken.yml" => broken})
+    assert {:error, errors} = Importer.import_dir(dir)
+    assert Enum.any?(errors, &(&1 =~ "must be lowercase words separated by dashes"))
+  end
+
+  @tag :tmp_dir
+  test "rejects duplicate deck definitions across separate files", %{tmp_dir: dir} do
+    deck_dup = """
+    deck:
+      slug: food
+      title: Duplicate Food Deck
+      kind: vocab
+    items:
+      - korean: 사과
+        meaning: apple
+    """
+
+    write_packs(dir, %{"food1.yml" => @food, "food2.yml" => deck_dup})
+    assert {:error, errors} = Importer.import_dir(dir)
+    assert Enum.any?(errors, &(&1 =~ "duplicate deck slug \"food\""))
+  end
 end

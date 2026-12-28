@@ -1,6 +1,6 @@
 # Domain model
 
-Eleven tables in two halves — the curriculum, loaded from `priv/content`, and
+Thirteen tables in two halves — the curriculum, loaded from `priv/content`, and
 the per-user progress built on top of it — plus `audio_clips`, which belongs to
 neither. All primary keys are `bigserial`, and all timestamps are
 `utc_datetime` (second precision).
@@ -10,14 +10,17 @@ erDiagram
   users ||--o| study_settings : "configures"
   users ||--o{ deck_enrollments : "studies"
   users ||--o{ grammar_progress : "has learned"
+  users ||--o{ reading_completions : "has completed"
   users ||--o{ cards : "owns"
   users ||--o{ review_logs : "rates"
   users ||--o{ users_tokens : "authenticates"
   decks ||--o{ items : "contains"
   decks ||--o{ grammar_points : "teaches"
+  decks ||--o{ readings : "includes"
   decks ||--o{ deck_enrollments : "chosen by"
   grammar_points ||--o{ items : "demonstrated by"
   grammar_points ||--o{ grammar_progress : "marked learned"
+  readings ||--o{ reading_completions : "marked completed"
   items ||--o{ cards : "generates"
   cards ||--o{ review_logs : "logs"
   users |o--o{ audio_clips : "asked for"
@@ -79,6 +82,19 @@ One pattern taught as a lesson — `-아요/어요`, `-(으)ㄹ 거예요`.
 | `level`, `position` | Default to the deck's level and file order; a pack may set either. |
 | `retired` | Left the packs. |
 
+### `readings`
+
+Readings designed for reading comprehension, consisting of paragraphs and belonging to a Deck.
+
+| Column | Notes |
+| --- | --- |
+| `slug` | Unique identity. |
+| `title`, `title_ko` | English and Korean titles. |
+| `paragraphs` | `jsonb` list of maps, each with `korean` and optional `translation`. |
+| `deck_id` | `on_delete: :restrict` — the deck the reading belongs to. |
+| `level`, `position` | Order within the curriculum. |
+| `retired` | Left the packs. |
+
 ## Progress
 
 Per user, written as they study. Every foreign key to `users` cascades on
@@ -95,6 +111,13 @@ resume if they enrol again.
 `(user_id, grammar_point_id, learned_at)`, unique on the pair. Marking a
 lesson learned unlocks its sentences; un-marking takes them back out of the
 queue without touching their history.
+
+### `reading_completions`
+
+`(user_id, reading_id, completed_at)`, unique on `(user_id, reading_id)`. Tracks
+when a learner completes a reading. Not subject to spaced repetition
+scheduling; once completed, it remains permanently available. See
+`Hanguko.Progress.ReadingCompletion`.
 
 ### `study_settings`
 
@@ -193,8 +216,13 @@ at a different clip with nothing to keep in sync.
 
 ## Rules worth keeping in mind
 
-* **Content is retired, never deleted.** Both foreign keys from progress into
-  curriculum are `restrict`, which enforces it at the database level.
+* **Comprehension material is not scheduled with SRS.** Completing a reading
+  records a timestamp in `reading_completions` and keeps it permanently
+  viewable. See `Hanguko.Progress.ReadingCompletion`.
+* **Content is retired, never deleted.** All three foreign keys from progress into
+  curriculum (`cards.item_id`, `grammar_progress.grammar_point_id`, and
+  `reading_completions.reading_id`) are `restrict`, which enforces it at the
+  database level.
 * **Cards appear on first review**, so counts of "new" are computed from the
   absence of rows, not from a status column.
 * **An item is studied at most once a day.** The queue buries the sibling

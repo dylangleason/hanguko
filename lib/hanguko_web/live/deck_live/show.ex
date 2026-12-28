@@ -3,7 +3,7 @@ defmodule HangukoWeb.DeckLive.Show do
 
   import HangukoWeb.DeckLive.Components
 
-  alias Hanguko.{Content, SRS}
+  alias Hanguko.{Content, Progress, SRS}
   alias Hanguko.Content.Item
   alias HangukoWeb.AudioHook
   alias HangukoWeb.Live.PerUserAction
@@ -36,6 +36,7 @@ defmodule HangukoWeb.DeckLive.Show do
           <p class="mt-2 max-w-2xl text-base-content/70">{@deck.description}</p>
           <p class="mt-2 text-sm text-base-content/50">
             Level {@deck.level} · {@item_count} items
+            <span :if={@readings != []}> · {length(@readings)} readings</span>
           </p>
         </div>
         <div class="flex items-center gap-2">
@@ -47,6 +48,7 @@ defmodule HangukoWeb.DeckLive.Show do
           >
             Study now <.icon name="hero-arrow-right" class="size-4" />
           </.link>
+
           <.enroll_button
             id="enroll"
             deck={@deck}
@@ -55,6 +57,51 @@ defmodule HangukoWeb.DeckLive.Show do
           />
         </div>
       </header>
+
+      <section
+        :if={@readings != []}
+        id="readings"
+        class="mt-6 rounded-box border border-base-300 bg-base-100 p-4"
+      >
+        <h2 class="text-lg font-bold tracking-tight">Readings</h2>
+        <ul id="deck-readings" class="mt-2 divide-y divide-base-200">
+          <li
+            :for={reading <- @readings}
+            id={"reading-#{reading.id}"}
+            class="flex items-center justify-between py-2.5"
+          >
+            <div>
+              <.link
+                navigate={~p"/readings/#{reading.slug}"}
+                class="font-semibold text-primary hover:underline"
+              >
+                {reading.title}
+                <.korean :if={reading.title_ko} class="ml-1 text-sm font-normal text-base-content/60">
+                  ({reading.title_ko})
+                </.korean>
+              </.link>
+              <p class="text-xs text-base-content/50">
+                Level {reading.level} · {length(reading.paragraphs)} paragraphs
+              </p>
+            </div>
+            <div class="flex items-center gap-2">
+              <span
+                :if={MapSet.member?(@completed_reading_ids, reading.id)}
+                id={"reading-completed-#{reading.id}"}
+                class="inline-flex items-center gap-1 rounded-full bg-success/15 px-2.5 py-0.5 text-xs font-medium text-success"
+              >
+                <.icon name="hero-check" class="size-3.5" /> Completed
+              </span>
+              <.link
+                navigate={~p"/readings/#{reading.slug}"}
+                class="rounded-field border border-base-300 px-3 py-1 text-xs font-medium transition hover:bg-base-200"
+              >
+                Read
+              </.link>
+            </div>
+          </li>
+        </ul>
+      </section>
 
       <div class="mt-6 flex flex-wrap gap-2">
         <.reveal_toggle id="toggle-romanization" target="#items" class_name="hide-romanization">
@@ -122,15 +169,20 @@ defmodule HangukoWeb.DeckLive.Show do
 
   @impl true
   def mount(%{"slug" => slug}, _session, socket) do
+    scope = socket.assigns.current_scope
     deck = Content.get_deck_by_slug!(slug)
+    readings = Content.list_readings_for_deck(deck, scope)
+    completed_ids = Progress.completed_reading_ids(scope)
 
     {:ok,
      socket
      |> assign(:page_title, deck.title)
      |> assign(:deck, %{deck | items: []})
      |> assign(:item_count, length(deck.items))
+     |> assign(:readings, readings)
+     |> assign(:completed_reading_ids, completed_ids)
      |> AudioHook.assign_audio(deck.items)
-     |> assign(:enrolled, SRS.enrolled?(socket.assigns.current_scope, deck))
+     |> assign(:enrolled, SRS.enrolled?(scope, deck))
      |> stream(:items, deck.items)}
   end
 

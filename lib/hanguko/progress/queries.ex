@@ -10,6 +10,7 @@ defmodule Hanguko.Progress.Queries do
   import Ecto.Query, warn: false
   import Hanguko.SRS.Day, only: [study_day: 3]
 
+  alias Hanguko.Progress.ReadingCompletion
   alias Hanguko.SRS.Queries, as: SRSQueries
 
   @doc """
@@ -85,5 +86,21 @@ defmodule Hanguko.Progress.Queries do
         suspended: filter(count(c.id), c.suspended),
         total: count(c.id)
       }
+  end
+
+  ## Reading completions
+
+  @doc "`user_id`'s completion on one reading: at most one row."
+  def reading_completion(user_id, reading_id) do
+    from c in ReadingCompletion,
+      as: :completion,
+      where: c.user_id == ^user_id and c.reading_id == ^reading_id
+  end
+
+  @doc "The ids of the readings `user_id` has marked as completed."
+  def completed_reading_ids(user_id) do
+    from c in ReadingCompletion,
+      where: c.user_id == ^user_id,
+      select: c.reading_id
   end
 end

@@ -58,6 +58,20 @@ defmodule Hanguko.Content.Importer do
             politeness: casual
             variant_of: 잘 지냈어요?   # stored as "<deck slug>/잘 지냈어요?"
 
+  A pack may also provide readings for reading comprehension. Each reading
+  has a slug, title, and ordered paragraphs with Korean text and optional
+  English translations:
+
+      readings:
+        - slug: grocery-shopping
+          title: Grocery Shopping
+          title_ko: 장보기
+          paragraphs:
+            - korean: 저는 주말에 시장에 갑니다.
+              translation: I go to the market on weekends.
+            - korean: 사과와 우유를 삽니다.
+              translation: I buy apples and milk.
+
   An item's identity is `"<deck slug>/<key>"`, where `key` defaults to its
   Korean text. Its position is its order in the file, examples last.
 
@@ -86,7 +100,7 @@ defmodule Hanguko.Content.Importer do
   @doc """
   Imports every `*.yml` pack under `path` (recursively).
 
-  Returns `{:ok, %{decks: stats, items: stats}}` where each `stats` map counts
+  Returns `{:ok, %{decks: stats, items: stats, grammar_points: stats, readings: stats}}` where each `stats` map counts
   `:created`, `:updated`, `:unchanged` and `:retired` rows, or
   `{:error, messages}` with human-readable messages naming the offending
   file and item. Nothing is written when there are errors.
@@ -104,7 +118,8 @@ defmodule Hanguko.Content.Importer do
     %{
       decks: Queries.all_decks() |> Repo.all() |> Map.new(&{&1.slug, &1}),
       items: Queries.all_items() |> Repo.all() |> Map.new(&{&1.source_key, &1}),
-      grammar_points: Queries.all_grammar_points() |> Repo.all() |> Map.new(&{&1.slug, &1})
+      grammar_points: Queries.all_grammar_points() |> Repo.all() |> Map.new(&{&1.slug, &1}),
+      readings: Queries.all_readings() |> Repo.all() |> Map.new(&{&1.slug, &1})
     }
   end
 end

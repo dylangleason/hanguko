@@ -78,3 +78,13 @@ items:
   - korean: 술
     romanization: sul
     meaning: alcohol; liquor
+
+readings:
+  - slug: market-day
+    title: Market Day
+    title_ko: 장날
+    paragraphs:
+      - korean: 오늘 저는 시장에 갑니다. 시장에는 맛있는 과일과 신선한 채소가 많습니다.
+        translation: Today I go to the market. At the market, there are many delicious fruits and fresh vegetables.
+      - korean: 사과와 계란, 그리고 우유를 삽니다. 집에서 맛있는 음식을 요리합니다.
+        translation: I buy apples, eggs, and milk. I cook delicious food at home.

@@ -14,7 +14,7 @@ defmodule Hanguko.Progress do
   The queries themselves are in `Hanguko.Progress.Queries`.
   """
   alias Hanguko.Accounts.Scope
-  alias Hanguko.Progress.Queries
+  alias Hanguko.Progress.{Queries, ReadingCompletion}
   alias Hanguko.Repo
   alias Hanguko.SRS
   alias Hanguko.SRS.{Day, Settings}
@@ -164,5 +164,50 @@ defmodule Hanguko.Progress do
   # except those of retired content.
   defp card_counts(user_id) do
     user_id |> Queries.card_counts(@mature_stability_days) |> Repo.one()
+  end
+
+  ## Reading completions
+
+  @doc """
+  Marks `reading` as completed by the scope's user. Marking it twice keeps
+  the original `completed_at`.
+  """
+  def mark_reading_completed(scope, reading, now \\ nil)
+  def mark_reading_completed(nil, _reading, _now), do: {:error, :unauthorized}
+
+  def mark_reading_completed(%Scope{user: user}, %Hanguko.Content.Reading{id: reading_id}, now) do
+    %ReadingCompletion{user_id: user.id, reading_id: reading_id}
+    |> ReadingCompletion.changeset(%{completed_at: now || DateTime.utc_now(:second)})
+    |> Repo.insert(on_conflict: :nothing, conflict_target: [:user_id, :reading_id])
+  end
+
+  @doc """
+  Undoes `mark_reading_completed/3`.
+  """
+  def unmark_reading_completed(nil, _reading), do: {:error, :unauthorized}
+
+  def unmark_reading_completed(%Scope{user: user}, %Hanguko.Content.Reading{id: reading_id}) do
+    {count, _} = Repo.delete_all(Queries.reading_completion(user.id, reading_id))
+    {:ok, count}
+  end
+
+  @doc """
+  Checks if `reading` is completed by the scope's user. Anonymous visitors
+  have completed nothing.
+  """
+  def reading_completed?(nil, _reading), do: false
+
+  def reading_completed?(%Scope{user: user}, %Hanguko.Content.Reading{id: reading_id}) do
+    Repo.exists?(Queries.reading_completion(user.id, reading_id))
+  end
+
+  @doc """
+  Returns the set of reading ids the scope's user has completed.
+  Anonymous visitors have completed nothing.
+  """
+  def completed_reading_ids(nil), do: MapSet.new()
+
+  def completed_reading_ids(%Scope{user: user}) do
+    user.id |> Queries.completed_reading_ids() |> Repo.all() |> MapSet.new()
   end
 end

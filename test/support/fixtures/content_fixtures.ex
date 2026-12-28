@@ -4,7 +4,7 @@ defmodule Hanguko.ContentFixtures do
   """
 
   alias Hanguko.Repo
-  alias Hanguko.Content.{Deck, GrammarPoint, Item}
+  alias Hanguko.Content.{Deck, GrammarPoint, Item, Reading}
 
   def deck_fixture(attrs \\ %{}) do
     n = System.unique_integer([:positive])
@@ -68,5 +68,40 @@ defmodule Hanguko.ContentFixtures do
     %Item{deck_id: deck.id}
     |> Item.import_changeset(Map.put_new(attrs, :source_key, "#{deck.slug}/#{n}"))
     |> Repo.insert!()
+  end
+
+  def reading_fixture(deck_or_attrs \\ %{}, attrs \\ %{})
+
+  def reading_fixture(%Deck{} = deck, attrs) do
+    attrs = Enum.into(attrs, %{})
+    n = System.unique_integer([:positive])
+
+    paragraphs =
+      Map.get(attrs, :paragraphs) ||
+        [
+          %{"korean" => "저는 한국어를 공부합니다.", "translation" => "I study Korean."},
+          %{"korean" => "매일 새로운 단어를 배웁니다.", "translation" => "Every day I learn new words."}
+        ]
+
+    attrs =
+      attrs
+      |> Enum.into(%{
+        slug: "reading-#{n}",
+        title: "Reading #{n}",
+        title_ko: "읽기 #{n}",
+        paragraphs: paragraphs,
+        level: 1,
+        position: n
+      })
+
+    %Reading{deck_id: deck.id}
+    |> Reading.import_changeset(attrs)
+    |> Repo.insert!()
+  end
+
+  def reading_fixture(attrs, _) when is_map(attrs) or is_list(attrs) do
+    attrs = Enum.into(attrs, %{})
+    deck = Map.get_lazy(attrs, :deck, fn -> deck_fixture() end)
+    reading_fixture(deck, Map.delete(attrs, :deck))
   end
 end

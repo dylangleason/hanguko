@@ -8,7 +8,7 @@ defmodule Hanguko.Content do
   """
   alias Hanguko.Accounts.Scope
   alias Hanguko.Repo
-  alias Hanguko.Content.{GrammarPoint, GrammarProgress, Item, Queries}
+  alias Hanguko.Content.{Deck, GrammarPoint, GrammarProgress, Item, Queries}
 
   @doc """
   Lists active decks with `item_count` populated, in curriculum order: by
@@ -147,5 +147,85 @@ defmodule Hanguko.Content do
   def unmark_grammar_learned(%Scope{user: user}, %GrammarPoint{id: point_id}) do
     {count, _} = Repo.delete_all(Queries.grammar_progress(user.id, point_id))
     {:ok, count}
+  end
+
+  ## Readings
+
+  @doc """
+  Lists active readings in curriculum order.
+
+  ## Options
+
+    * `:deck_id` - only return readings belonging to this deck
+  """
+  def list_readings(opts \\ []) do
+    Queries.active_readings()
+    |> maybe_filter_deck(opts[:deck_id])
+    |> Queries.in_reading_order()
+    |> Repo.all()
+  end
+
+  defp maybe_filter_deck(query, nil), do: query
+  defp maybe_filter_deck(query, deck_id), do: Queries.for_deck(query, deck_id)
+
+  @doc """
+  Lists readings for `deck`. Includes active readings, plus any retired
+  readings that `scope` has completed so they remain viewable on demand.
+  """
+  def list_readings_for_deck(deck, scope \\ nil)
+
+  def list_readings_for_deck(%Deck{id: deck_id}, scope),
+    do: list_readings_for_deck(deck_id, scope)
+
+  def list_readings_for_deck(deck_id, scope) when is_integer(deck_id) do
+    active = list_readings(deck_id: deck_id)
+
+    retired_completed =
+      case scope do
+        %Hanguko.Accounts.Scope{} ->
+          Queries.all_readings()
+          |> Queries.for_deck(deck_id)
+          |> Queries.in_reading_order()
+          |> Repo.all()
+          |> Enum.filter(&(&1.retired and Hanguko.Progress.reading_completed?(scope, &1)))
+
+        _ ->
+          []
+      end
+
+    (active ++ retired_completed)
+    |> Enum.sort_by(&{&1.level, &1.position, &1.id})
+  end
+
+  @doc """
+  Gets a reading by slug with its deck preloaded. Active readings are
+  returned for anyone; a retired reading is returned only if `scope`
+  has completed it.
+
+  Raises `Ecto.NoResultsError` if the reading does not exist or is retired
+  and not completed by the user.
+  """
+  def get_reading_by_slug!(slug, scope \\ nil) do
+    reading =
+      Queries.all_readings()
+      |> Queries.reading_by_slug(slug)
+      |> Queries.with_deck()
+      |> Repo.one!()
+
+    if reading.retired and not Hanguko.Progress.reading_completed?(scope, reading) do
+      raise Ecto.NoResultsError, queryable: Queries.active_readings()
+    else
+      reading
+    end
+  end
+
+  @doc """
+  Gets an active reading by slug with its deck preloaded. Returns `nil` if not found.
+  """
+  def get_reading_by_slug(slug) when is_binary(slug) do
+    Queries.active_readings()
+    |> Queries.reading_by_slug(slug)
+    |> Queries.with_deck()
+    |> Repo.one()
   end
 end

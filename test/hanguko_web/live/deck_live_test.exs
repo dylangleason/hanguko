@@ -108,6 +108,23 @@ defmodule HangukoWeb.DeckLiveTest do
       assert SRS.enrolled?(scope, food)
     end
 
+    test "displays readings belonging to the deck and shows completion", %{conn: conn, food: food} do
+      reading = reading_fixture(food, slug: "food-story", title: "A Trip to the Market")
+
+      {:ok, view, _html} = live(conn, ~p"/decks/#{food.slug}")
+      assert has_element?(view, "#readings")
+      assert has_element?(view, "#reading-#{reading.id}", "A Trip to the Market")
+      assert has_element?(view, ~s{#reading-#{reading.id} a[href="/readings/#{reading.slug}"]})
+      refute has_element?(view, "#reading-completed-#{reading.id}")
+
+      # Now with authenticated user who completed it
+      %{conn: conn, scope: scope} = register_and_log_in_user(%{conn: conn}) |> with_scope()
+      {:ok, _} = Hanguko.Progress.mark_reading_completed(scope, reading)
+
+      {:ok, view_auth, _html} = live(conn, ~p"/decks/#{food.slug}")
+      assert has_element?(view_auth, "#reading-completed-#{reading.id}", "Completed")
+    end
+
     test "returns 404 for unknown decks", %{conn: conn} do
       assert_raise Ecto.NoResultsError, fn -> live(conn, ~p"/decks/nope") end
     end

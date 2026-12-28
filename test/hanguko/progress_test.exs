@@ -185,4 +185,47 @@ defmodule Hanguko.ProgressTest do
     assert Progress.overview(scope, @now).cards ==
              %{learning: 1, relearning: 1, young: 1, mature: 1, suspended: 1, total: 5}
   end
+
+  describe "reading completions" do
+    test "mark_reading_completed/3 records completion and does not affect SRS", %{
+      scope: scope,
+      user: user,
+      deck: deck
+    } do
+      reading = reading_fixture(deck)
+      time1 = ~U[2026-09-15 10:00:00Z]
+      time2 = ~U[2026-09-15 11:00:00Z]
+
+      refute Progress.reading_completed?(scope, reading)
+      refute Progress.reading_completed?(nil, reading)
+      assert Progress.completed_reading_ids(scope) == MapSet.new()
+
+      cards_before = Hanguko.Repo.aggregate(Hanguko.SRS.Card, :count, :id)
+      logs_before = Hanguko.Repo.aggregate(Hanguko.SRS.ReviewLog, :count, :id)
+
+      assert {:ok, _} = Progress.mark_reading_completed(scope, reading, time1)
+      assert Progress.reading_completed?(scope, reading)
+      assert Progress.completed_reading_ids(scope) == MapSet.new([reading.id])
+
+      # Marking twice is idempotent and keeps initial timestamp
+      assert {:ok, _} = Progress.mark_reading_completed(scope, reading, time2)
+
+      completion =
+        Hanguko.Repo.get_by!(Hanguko.Progress.ReadingCompletion,
+          user_id: user.id,
+          reading_id: reading.id
+        )
+
+      assert completion.completed_at == time1
+
+      # Does not create cards or review logs (no SRS scheduling)
+      assert Hanguko.Repo.aggregate(Hanguko.SRS.Card, :count, :id) == cards_before
+      assert Hanguko.Repo.aggregate(Hanguko.SRS.ReviewLog, :count, :id) == logs_before
+
+      # Unmarking removes completion
+      assert {:ok, 1} = Progress.unmark_reading_completed(scope, reading)
+      refute Progress.reading_completed?(scope, reading)
+      assert Progress.completed_reading_ids(scope) == MapSet.new()
+    end
+  end
 end

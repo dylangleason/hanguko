@@ -4,10 +4,11 @@ defmodule Hanguko.Content.Importer.Validator do
   """
   alias Hanguko.Content.Importer.Pack
 
-  @top_level_keys ~w(deck defaults items grammar)
+  @top_level_keys ~w(deck defaults items grammar readings)
   @deck_keys ~w(slug title title_ko kind level position description)
   @item_keys ~w(key kind korean romanization meaning part_of_speech hint notes tags metadata cloze)
   @grammar_keys ~w(slug title pattern summary level position explanation formation examples)
+  @reading_keys ~w(slug title title_ko level position paragraphs)
 
   @deck_defaults %{"title_ko" => nil, "description" => nil, "level" => 1, "position" => 0}
   @item_defaults %{
@@ -26,8 +27,12 @@ defmodule Hanguko.Content.Importer.Validator do
   Returns `{:ok, validated_packs}` or `{:error, messages}`.
   """
   def validate(raw_packs) when is_list(raw_packs) do
-    results = Enum.map(raw_packs, &validate_pack/1)
+    raw_packs
+    |> Enum.map(&validate_pack/1)
+    |> collect_errors()
+  end
 
+  defp collect_errors(results) do
     case Enum.flat_map(results, fn
            {:error, errors} -> errors
            {:ok, _} -> []
@@ -40,14 +45,17 @@ defmodule Hanguko.Content.Importer.Validator do
   @doc """
   Validates a single raw pack map `%{file: file_name, doc: parsed_yaml}`.
   """
-  def validate_pack(%{file: name, doc: %{"deck" => deck} = doc}) when is_map(deck) do
+  def validate_pack(%{file: name, doc: %{"deck" => deck} = doc})
+      when is_map(deck) or is_binary(deck) do
+    deck = if is_binary(deck), do: %{"slug" => deck}, else: deck
     defaults = Map.get(doc, "defaults") || %{}
     raw_items = Map.get(doc, "items") || []
     raw_grammar = Map.get(doc, "grammar") || []
+    raw_readings = Map.get(doc, "readings") || []
 
     # Anything that isn't shaped like a pack is reported on its own:
     # there is nothing to walk through afterwards.
-    case shape_errors(name, raw_items, raw_grammar) do
+    case shape_errors(name, raw_items, raw_grammar, raw_readings) do
       [] ->
         errors =
           unknown_keys(doc, @top_level_keys, name) ++
@@ -67,7 +75,18 @@ defmodule Hanguko.Content.Importer.Validator do
         grammar =
           build_grammar(raw_grammar, defaults, slug, name, length(items), deck_attrs["level"])
 
-        pack = %{file: name, slug: slug, deck: deck_attrs, items: items, grammar: grammar}
+        readings =
+          build_readings(raw_readings, name, deck_attrs["level"])
+
+        pack = %{
+          file: name,
+          slug: slug,
+          deck: deck_attrs,
+          items: items,
+          grammar: grammar,
+          readings: readings
+        }
+
         all_items = Pack.all_items(pack)
 
         item_errors =
@@ -75,7 +94,9 @@ defmodule Hanguko.Content.Importer.Validator do
             variant_errors(all_items, slug) ++
             Enum.flat_map(grammar, & &1.errors)
 
-        case errors ++ item_errors do
+        reading_errors = Enum.flat_map(readings, & &1.errors)
+
+        case errors ++ item_errors ++ reading_errors do
           [] -> {:ok, pack}
           errors -> {:error, errors}
         end
@@ -175,12 +196,22 @@ defmodule Hanguko.Content.Importer.Validator do
     end)
   end
 
-  defp shape_errors(file, items, grammar) do
+  defp shape_errors(file, items, grammar, readings) do
     cond do
-      not is_list(items) -> ["#{file}: `items` must be a list"]
-      not is_list(grammar) -> ["#{file}: `grammar` must be a list"]
-      items == [] and grammar == [] -> ["#{file}: needs `items`, `grammar`, or both"]
-      true -> []
+      not is_list(items) ->
+        ["#{file}: `items` must be a list"]
+
+      not is_list(grammar) ->
+        ["#{file}: `grammar` must be a list"]
+
+      not is_list(readings) ->
+        ["#{file}: `readings` must be a list"]
+
+      items == [] and grammar == [] and readings == [] ->
+        ["#{file}: needs `items`, `grammar`, `readings`, or any combination"]
+
+      true ->
+        []
     end
   end
 
@@ -242,6 +273,56 @@ defmodule Hanguko.Content.Importer.Validator do
 
     {point, position}
   end
+
+  defp build_readings(raw_readings, file, deck_level) do
+    raw_readings
+    |> Enum.with_index(1)
+    |> Enum.map(fn {raw, index} ->
+      build_reading(raw, index, file, deck_level)
+    end)
+  end
+
+  defp build_reading(raw, index, file, deck_level) when is_map(raw) do
+    label = "#{file}: reading #{index} (#{raw["slug"] || "no slug"})"
+    paragraphs = raw["paragraphs"] |> List.wrap() |> Enum.map(&normalize_paragraph/1)
+
+    attrs =
+      raw
+      |> Map.put("paragraphs", paragraphs)
+      |> Map.put("retired", false)
+      |> Map.put_new("level", deck_level)
+      |> Map.put_new("position", index)
+
+    errors =
+      unknown_keys(raw, @reading_keys, label) ++
+        if paragraphs == [], do: ["#{label}: needs at least one paragraph"], else: []
+
+    %{
+      label: label,
+      slug: to_string(raw["slug"]),
+      attrs: attrs,
+      errors: errors
+    }
+  end
+
+  defp build_reading(_raw, index, file, _deck_level) do
+    %{
+      label: nil,
+      slug: nil,
+      attrs: nil,
+      errors: ["#{file}: reading #{index} must be a map"]
+    }
+  end
+
+  defp normalize_paragraph(text) when is_binary(text) do
+    %{"korean" => text, "translation" => nil}
+  end
+
+  defp normalize_paragraph(%{"korean" => korean} = p) when is_binary(korean) do
+    %{"korean" => korean, "translation" => p["translation"]}
+  end
+
+  defp normalize_paragraph(other), do: other
 
   defp unknown_keys(map, allowed, label) do
     case Map.keys(map) -- allowed do

@@ -228,4 +228,101 @@ defmodule Hanguko.ContentTest do
       assert Content.speech_texts() == []
     end
   end
+
+  describe "readings" do
+    alias Hanguko.Content.Reading
+
+    test "list_readings/1 orders by level and position, omitting retired" do
+      deck = deck_fixture()
+      r2 = reading_fixture(deck, level: 1, position: 2, title: "Second")
+      r1 = reading_fixture(deck, level: 1, position: 1, title: "First")
+      r3 = reading_fixture(deck, level: 2, position: 1, title: "Third")
+      _retired = reading_fixture(deck, retired: true)
+
+      readings = Content.list_readings()
+      assert Enum.map(readings, & &1.id) == [r1.id, r2.id, r3.id]
+    end
+
+    test "list_readings/1 filters by deck_id" do
+      deck1 = deck_fixture()
+      deck2 = deck_fixture()
+      r1 = reading_fixture(deck1)
+      _r2 = reading_fixture(deck2)
+
+      assert [%Reading{id: id}] = Content.list_readings(deck_id: deck1.id)
+      assert id == r1.id
+    end
+
+    test "list_readings_for_deck/1 returns readings for a specific deck" do
+      deck1 = deck_fixture()
+      deck2 = deck_fixture()
+      r1 = reading_fixture(deck1)
+      _r2 = reading_fixture(deck2)
+
+      assert [%Reading{id: id}] = Content.list_readings_for_deck(deck1)
+      assert id == r1.id
+      assert [%Reading{id: ^id}] = Content.list_readings_for_deck(deck1.id)
+    end
+
+    test "get_reading_by_slug!/1 preloads deck and returns reading" do
+      deck = deck_fixture()
+      reading = reading_fixture(deck, slug: "test-passage")
+
+      loaded = Content.get_reading_by_slug!("test-passage")
+      assert loaded.id == reading.id
+      assert loaded.deck.id == deck.id
+
+      assert_raise Ecto.NoResultsError, fn ->
+        Content.get_reading_by_slug!("non-existent")
+      end
+    end
+
+    test "get_reading_by_slug/1 returns nil when not found" do
+      assert is_nil(Content.get_reading_by_slug("non-existent"))
+    end
+
+    test "list_readings_for_deck/2 includes retired readings only if completed by scope" do
+      scope = Hanguko.AccountsFixtures.user_scope_fixture()
+      other = Hanguko.AccountsFixtures.user_scope_fixture()
+      deck = deck_fixture()
+      active = reading_fixture(deck, title: "Active")
+      retired = reading_fixture(deck, title: "Retired", retired: true)
+
+      # Before completion, neither sees the retired reading
+      assert [%Reading{id: id}] = Content.list_readings_for_deck(deck, scope)
+      assert id == active.id
+
+      {:ok, _} = Hanguko.Progress.mark_reading_completed(scope, retired)
+
+      # Scope now sees both; other user sees only active
+      assert [r1, r2] = Content.list_readings_for_deck(deck, scope)
+      assert Enum.map([r1, r2], & &1.id) == [active.id, retired.id]
+
+      assert [%Reading{id: other_id}] = Content.list_readings_for_deck(deck, other)
+      assert other_id == active.id
+    end
+
+    test "get_reading_by_slug!/2 allows viewing retired reading only if completed by scope" do
+      scope = Hanguko.AccountsFixtures.user_scope_fixture()
+      other = Hanguko.AccountsFixtures.user_scope_fixture()
+      deck = deck_fixture()
+      reading = reading_fixture(deck, slug: "retired-reading", retired: true)
+
+      # Anonymous or other user gets 404
+      assert_raise Ecto.NoResultsError, fn ->
+        Content.get_reading_by_slug!("retired-reading", nil)
+      end
+
+      assert_raise Ecto.NoResultsError, fn ->
+        Content.get_reading_by_slug!("retired-reading", other)
+      end
+
+      # Scope completes it and can now view it
+      {:ok, _} = Hanguko.Progress.mark_reading_completed(scope, reading)
+
+      loaded = Content.get_reading_by_slug!("retired-reading", scope)
+      assert loaded.id == reading.id
+      assert loaded.deck.id == deck.id
+    end
+  end
 end

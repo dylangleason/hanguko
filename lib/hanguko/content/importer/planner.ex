@@ -7,19 +7,20 @@ defmodule Hanguko.Content.Importer.Planner do
   validity without performing any database I/O directly.
   """
   alias Ecto.Changeset
-  alias Hanguko.Content.{Deck, GrammarPoint, Item}
+  alias Hanguko.Content.{Deck, GrammarPoint, Item, Reading}
   alias Hanguko.Content.Importer.Pack
 
   @doc """
   Builds changesets for each pack and validates them against existing database state.
 
-  Checks for duplicate deck slugs, grammar slugs, item keys, and changeset errors.
+  Checks for duplicate deck slugs, grammar slugs, item keys, reading slugs, and changeset errors.
   Returns `{:ok, planned_packs}` or `{:error, messages}`.
   """
-  def plan(packs, existing \\ %{decks: %{}, items: %{}, grammar_points: %{}}) do
+  def plan(packs, existing \\ %{decks: %{}, items: %{}, grammar_points: %{}, readings: %{}}) do
     existing_decks = Map.get(existing, :decks, %{})
     existing_items = Map.get(existing, :items, %{})
     existing_points = Map.get(existing, :grammar_points, %{})
+    existing_readings = Map.get(existing, :readings, %{})
 
     item_changesets = fn built ->
       for {label, attrs, []} <- built do
@@ -27,9 +28,22 @@ defmodule Hanguko.Content.Importer.Planner do
       end
     end
 
+    full_deck_packs =
+      Enum.filter(packs, fn pack ->
+        is_binary(pack.deck["title"]) or pack.items != [] or pack.grammar != []
+      end)
+
+    defined_slugs =
+      MapSet.new(Map.keys(existing_decks) ++ Enum.map(full_deck_packs, & &1.slug))
+
     planned =
       Enum.map(packs, fn pack ->
-        deck = Deck.import_changeset(existing_decks[pack.slug] || %Deck{}, pack.deck)
+        deck_cs =
+          if is_nil(pack.deck["title"]) and pack.items == [] and pack.grammar == [] do
+            nil
+          else
+            Deck.import_changeset(existing_decks[pack.slug] || %Deck{}, pack.deck)
+          end
 
         grammar =
           for point <- pack.grammar, point.attrs do
@@ -43,23 +57,46 @@ defmodule Hanguko.Content.Importer.Planner do
             }
           end
 
+        readings =
+          for reading <- Pack.all_readings(pack), reading.attrs do
+            existing_reading = existing_readings[reading.slug] || %Reading{}
+
+            %{
+              label: reading.label,
+              slug: reading.slug,
+              reading: Reading.import_changeset(existing_reading, reading.attrs)
+            }
+          end
+
         %{
           file: pack.file,
           slug: pack.slug,
-          deck: deck,
+          deck: deck_cs,
           items: item_changesets.(pack.items),
-          grammar: grammar
+          grammar: grammar,
+          readings: readings
         }
       end)
 
+    missing_deck_errors =
+      packs
+      |> Enum.filter(fn p -> is_nil(p.deck["title"]) and p.items == [] and p.grammar == [] end)
+      |> Enum.reject(fn p -> MapSet.member?(defined_slugs, p.slug) end)
+      |> Enum.map(fn p -> "#{p.file}: deck #{inspect(p.slug)} does not exist" end)
+
     errors =
-      duplicates(Enum.map(packs, & &1.slug), "deck slug") ++
+      duplicates(Enum.map(full_deck_packs, & &1.slug), "deck slug") ++
         duplicates(for(pack <- packs, point <- pack.grammar, do: point.slug), "grammar slug") ++
+        duplicates(Pack.all_reading_slugs(packs), "reading slug") ++
         duplicates(Pack.all_source_keys(packs), "item key") ++
+        missing_deck_errors ++
         Enum.flat_map(planned, fn pack ->
-          changeset_errors(pack.deck, "#{pack.file}: deck") ++
+          if(pack.deck, do: changeset_errors(pack.deck, "#{pack.file}: deck"), else: []) ++
             Enum.flat_map(pack.grammar, fn point ->
               changeset_errors(point.point, point.label)
+            end) ++
+            Enum.flat_map(pack.readings, fn reading ->
+              changeset_errors(reading.reading, reading.label)
             end) ++
             Enum.flat_map(Pack.all_items(pack), fn {label, cs} ->
               changeset_errors(cs, label)

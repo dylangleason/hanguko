@@ -30,4 +30,19 @@ defmodule Hanguko.Content.Importer.Pack do
         item <- all_items(pack),
         do: source_key(item)
   end
+
+  @doc """
+  Returns all readings in a pack.
+  """
+  def all_readings(%{readings: readings}), do: readings
+  def all_readings(_), do: []
+
+  @doc """
+  Gathers all reading slugs across a list of packs.
+  """
+  def all_reading_slugs(packs) do
+    for pack <- packs,
+        reading <- all_readings(pack),
+        do: reading.slug
+  end
 end

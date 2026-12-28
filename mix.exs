@@ -60,7 +60,8 @@ defmodule Hanguko.MixProject do
           Hanguko.Content.Importer.Planner,
           Hanguko.Content.Importer.Validator,
           Hanguko.Content.Item,
-          Hanguko.Content.Queries
+          Hanguko.Content.Queries,
+          Hanguko.Content.Reading
         ],
         "Spaced repetition": [
           Hanguko.SRS,
@@ -73,7 +74,7 @@ defmodule Hanguko.MixProject do
           Hanguko.SRS.Scheduler,
           Hanguko.SRS.Settings
         ],
-        Progress: [Hanguko.Progress, Hanguko.Progress.Queries],
+        Progress: [Hanguko.Progress, Hanguko.Progress.Queries, Hanguko.Progress.ReadingCompletion],
         Audio: [
           Hanguko.Audio,
           Hanguko.Audio.Batch,
