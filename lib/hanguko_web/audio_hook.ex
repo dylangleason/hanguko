@@ -68,6 +68,31 @@ defmodule HangukoWeb.AudioHook do
   end
 
   @doc """
+  Looks up audio clips for items in `source` that are not already present in
+  `cache`, returning the updated cache map.
+
+  Speech texts missing from `cache` are queried in one batch. Any text that has
+  no stored clip is recorded with a `nil` URL so subsequent lookups skip it.
+  """
+  def cache_missing(cache, source) when is_map(cache) and is_list(source) do
+    texts = collect_speech_texts(source)
+    missing = Enum.reject(texts, &Map.has_key?(cache, &1))
+
+    case missing do
+      [] ->
+        cache
+
+      _ ->
+        new_urls = Audio.urls_for(missing)
+        placeholders = Map.new(missing, &{&1, nil})
+
+        cache
+        |> Map.merge(placeholders)
+        |> Map.merge(new_urls)
+    end
+  end
+
+  @doc """
   Returns `%{text => url}` for every clip that exists for items in `source`, in
   one batch query.
 

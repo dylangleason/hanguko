@@ -206,7 +206,37 @@ defmodule HangukoWeb.AudioHookTest do
     end
   end
 
-  describe "assign_audio/2 and urls_for/1" do
+  describe "assign_audio/2, urls_for/1 and cache_missing/2" do
+    test "cache_missing/2 queries only texts not already in cache and records misses as nil" do
+      apple = %Item{korean: "사과", kind: :vocab}
+      water = %Item{korean: "물", kind: :vocab}
+      bread = %Item{korean: "빵", kind: :vocab}
+      grape = %Item{korean: "포도", kind: :vocab}
+      clip_apple = clip_fixture("사과")
+      clip_water = clip_fixture("물")
+
+      # Initially empty cache: queries apple and records grape (no clip) as nil
+      cache = AudioHook.cache_missing(%{}, [apple, grape])
+
+      assert cache == %{
+               "사과" => Local.url(clip_apple.storage_path),
+               "포도" => nil
+             }
+
+      # Subsequent call with already-cached items (including the nil miss) and new items
+      updated = AudioHook.cache_missing(cache, [apple, grape, water, bread])
+
+      assert updated == %{
+               "사과" => Local.url(clip_apple.storage_path),
+               "포도" => nil,
+               "물" => Local.url(clip_water.storage_path),
+               "빵" => nil
+             }
+
+      # No new items returns the exact cache without modification
+      assert AudioHook.cache_missing(updated, [apple, water]) == updated
+    end
+
     test "resolves clips from Item structs via Item.speech_text/1" do
       jamo = %Item{korean: "ㄱ", kind: :jamo, metadata: %{"example_syllable" => "가"}}
       word = %Item{korean: "물", kind: :vocab}

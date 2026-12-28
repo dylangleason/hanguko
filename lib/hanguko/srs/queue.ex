@@ -105,8 +105,27 @@ defmodule Hanguko.SRS.Queue do
   end
 
   @doc "All entries in the queue, in study order."
-  def entries(%__MODULE__{} = queue),
-    do: queue.learning ++ queue.review ++ queue.new ++ queue.learning_ahead
+  def entries(%__MODULE__{} = queue), do: queue |> study_lists() |> Enum.concat()
+
+  @doc """
+  Takes up to `count` entries from the queue, in study order.
+
+  Unlike `entries/1`, this avoids building the whole queue list when only the
+  first few cards are needed.
+  """
+  def take(%__MODULE__{} = queue, count) when is_integer(count) and count >= 0 do
+    take_lists(study_lists(queue), count)
+  end
+
+  defp study_lists(%__MODULE__{} = queue),
+    do: [queue.learning, queue.review, queue.new, queue.learning_ahead]
+
+  defp take_lists(_lists, 0), do: []
+  defp take_lists([], _count), do: []
+  defp take_lists([[] | rest], count), do: take_lists(rest, count)
+
+  defp take_lists([[head | tail] | rest], count),
+    do: [head | take_lists([tail | rest], count - 1)]
 
   ## Cards already being studied
 
