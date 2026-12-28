@@ -67,6 +67,107 @@ defmodule HangukoWeb.StudyLiveTest do
       refute has_element?(view, "#next-audio")
     end
 
+    test "skips clip lookup during dead render", %{conn: conn} do
+      clip_fixture("사과")
+      handler_id = record_clip_queries()
+
+      conn = get(conn, ~p"/study?deck=food")
+      assert html_response(conn, 200) =~ "사과"
+      refute_received {:clip_queried, _}
+
+      :telemetry.detach(handler_id)
+    end
+
+    test "resolves clip URLs once per card across the session", %{conn: conn, deck: deck} do
+      clip_fixture("사과")
+      clip_fixture("물")
+      _bread = item_fixture(deck, position: 3, korean: "빵", meaning: "bread")
+      clip_fixture("빵")
+
+      handler_id = record_clip_queries()
+
+      {:ok, view, _html} = live(conn, ~p"/study?deck=food")
+
+      # Initial mount resolves clips for current card ("사과") and upcoming ("물")
+      assert_received {:clip_queried, _}
+      flush_clip_queries()
+
+      # Moving to "물" only resolves the new upcoming card ("빵"); "물" is not queried again
+      render_hook(view, "flip", %{})
+      rate(view, 3)
+
+      bread_key = Hanguko.Audio.clip_key("빵")
+      water_key = Hanguko.Audio.clip_key("물")
+
+      assert_receive {:clip_queried, params}
+      assert bread_key in params
+      refute water_key in params
+      refute_received {:clip_queried, _}
+
+      # Moving to "빵" has no upcoming card, and "빵" is already cached; no query occurs
+      render_hook(view, "flip", %{})
+      rate(view, 3)
+
+      refute_received {:clip_queried, _}
+
+      # Undoing brings back "물" which is already cached; no query occurs
+      view |> element("#undo") |> render_click()
+
+      refute_received {:clip_queried, _}
+      :telemetry.detach(handler_id)
+    end
+
+    test "does not re-query cards that have no stored clip", %{conn: conn, deck: deck} do
+      clip_fixture("사과")
+      _grape = item_fixture(deck, position: 3, korean: "포도", meaning: "grape")
+
+      handler_id = record_clip_queries()
+
+      {:ok, view, _html} = live(conn, ~p"/study?deck=food")
+      flush_clip_queries()
+
+      # Move from "사과" to "물" (upcoming is "포도", which has no clip)
+      render_hook(view, "flip", %{})
+      rate(view, 3)
+
+      grape_key = Hanguko.Audio.clip_key("포도")
+      assert_receive {:clip_queried, params}
+      assert grape_key in params
+
+      # Move from "물" to "포도" - "포도" is now current, but was already checked and recorded
+      render_hook(view, "flip", %{})
+      rate(view, 3)
+
+      refute_received {:clip_queried, _}
+      :telemetry.detach(handler_id)
+    end
+
+    defp record_clip_queries(test_pid \\ self()) do
+      handler_id = "test-study-clip-#{System.unique_integer([:positive])}"
+
+      :telemetry.attach(
+        handler_id,
+        [:hanguko, :repo, :query],
+        fn _event, _measurements, metadata, _config ->
+          if String.contains?(metadata.query, "audio_clips") do
+            send(test_pid, {:clip_queried, List.flatten(metadata[:params] || [])})
+          end
+        end,
+        nil
+      )
+
+      on_exit(fn -> :telemetry.detach(handler_id) end)
+      handler_id
+    end
+
+    defp flush_clip_queries do
+      receive do
+        {:clip_queried, _} -> flush_clip_queries()
+      after
+        0 -> :ok
+      end
+    end
+
     defp rate(view, rating) do
       key = view |> element("#study") |> render() |> data_key()
       render_hook(view, "rate", %{"rating" => to_string(rating), "key" => key})

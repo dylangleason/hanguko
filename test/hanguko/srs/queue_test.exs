@@ -330,4 +330,28 @@ defmodule Hanguko.SRS.QueueTest do
     assert Queue.next(queue) == nil
     assert queue.day_start == ~U[2026-09-11 04:00:00Z]
   end
+
+  describe "take/2" do
+    test "takes up to count entries in study order without building full queue" do
+      queue = %Queue{
+        learning: [:l1, :l2],
+        review: [:r1],
+        new: [:n1, :n2],
+        learning_ahead: [:la1]
+      }
+
+      assert Queue.take(queue, 0) == []
+      assert Queue.take(queue, 1) == [:l1]
+      assert Queue.take(queue, 2) == [:l1, :l2]
+      assert Queue.take(queue, 3) == [:l1, :l2, :r1]
+      assert Queue.take(queue, 5) == [:l1, :l2, :r1, :n1, :n2]
+      assert Queue.take(queue, 6) == [:l1, :l2, :r1, :n1, :n2, :la1]
+      assert Queue.take(queue, 10) == [:l1, :l2, :r1, :n1, :n2, :la1]
+    end
+
+    test "handles empty queues" do
+      assert Queue.take(%Queue{}, 0) == []
+      assert Queue.take(%Queue{}, 2) == []
+    end
+  end
 end

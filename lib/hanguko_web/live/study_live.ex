@@ -292,17 +292,22 @@ defmodule HangukoWeb.StudyLive do
       |> assign(:next_learning_due, queue.next_learning_due)
       |> assign(:limits, Map.take(queue, [:new_limit_reached, :review_limit_reached]))
 
-    # `Queue.entries/1` is in study order, so the second one is the card the
-    # learner sees next - which is what gets its audio pre-fetched.
-    case Queue.entries(queue) do
+    # `Queue.take/2` takes only the current card and the upcoming card whose
+    # audio is pre-fetched, avoiding building the rest of the queue.
+    case Queue.take(queue, 2) do
       [] -> socket |> assign(entry: nil, revealed: false, answer: nil) |> schedule_refresh(queue)
-      [entry | upcoming] -> show_entry(socket, entry, List.first(upcoming))
+      [entry] -> show_entry(socket, entry)
+      [entry, upcoming] -> show_entry(socket, entry, upcoming)
     end
   end
 
   defp show_entry(socket, entry, upcoming \\ nil) do
     next_text = upcoming && Item.speech_text(upcoming.item)
-    audio = AudioHook.urls_for([entry, upcoming])
+
+    audio =
+      if connected?(socket),
+        do: AudioHook.cache_missing(socket.assigns.audio, [entry, upcoming]),
+        else: socket.assigns.audio
 
     socket
     |> assign(:entry, entry)
