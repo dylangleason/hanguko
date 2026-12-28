@@ -302,11 +302,12 @@ defmodule HangukoWeb.StudyLive do
   end
 
   defp show_entry(socket, entry, upcoming \\ nil) do
+    current_text = Item.speech_text(entry.item)
     next_text = upcoming && Item.speech_text(upcoming.item)
 
     audio =
       if connected?(socket),
-        do: AudioHook.cache_missing(socket.assigns.audio, [entry, upcoming]),
+        do: AudioHook.cache_missing(socket.assigns.audio, [current_text, next_text]),
         else: socket.assigns.audio
 
     socket
