@@ -55,7 +55,12 @@ defmodule Hanguko.Release do
 
     IO.puts("Imported content packs")
 
-    for {label, key} <- [decks: :decks, items: :items, grammar: :grammar_points] do
+    for {label, key} <- [
+          decks: :decks,
+          items: :items,
+          grammar: :grammar_points,
+          readings: :readings
+        ] do
       %{created: created, updated: updated, unchanged: unchanged, retired: retired} = stats[key]
 
       IO.puts(

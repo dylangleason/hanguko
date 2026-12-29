@@ -108,6 +108,24 @@ defmodule HangukoWeb.DeckLiveTest do
       assert SRS.enrolled?(scope, food)
     end
 
+    test "lists available readings with links to study them", %{conn: conn, food: food} do
+      reading =
+        reading_fixture(food, slug: "food-culture", title: "Eating in Korea", title_ko: "한국의 음식")
+
+      {:ok, view, _html} = live(conn, ~p"/decks/#{food.slug}")
+
+      assert has_element?(view, "#readings")
+      assert has_element?(view, "#reading-#{reading.id}", "Eating in Korea")
+      assert has_element?(view, "#reading-#{reading.id}", "한국의 음식")
+      assert has_element?(view, "#reading-#{reading.id} a[href='/readings/#{reading.slug}']")
+
+      view
+      |> element("#read-reading-#{reading.slug}")
+      |> render_click()
+
+      assert_redirect(view, ~p"/readings/#{reading.slug}")
+    end
+
     test "returns 404 for unknown decks", %{conn: conn} do
       assert_raise Ecto.NoResultsError, fn -> live(conn, ~p"/decks/nope") end
     end

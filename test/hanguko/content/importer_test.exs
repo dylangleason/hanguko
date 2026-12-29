@@ -1,7 +1,7 @@
 defmodule Hanguko.Content.ImporterTest do
   use Hanguko.DataCase, async: true
 
-  alias Hanguko.Content.{Deck, GrammarPoint, Importer, Item}
+  alias Hanguko.Content.{Deck, GrammarPoint, Importer, Item, Reading}
 
   @food """
   deck:
@@ -517,5 +517,286 @@ defmodule Hanguko.Content.ImporterTest do
   test "fails when there are no packs", %{tmp_dir: dir} do
     assert {:error, [error]} = Importer.import_dir(dir)
     assert error =~ "no content packs"
+  end
+
+  @reading_pack """
+  deck:
+    slug: daily-life
+    title: Daily Life
+    title_ko: 일상 생활
+    kind: vocab
+    position: 1
+  readings:
+    - slug: daily-routine
+      title: Daily Routine
+      title_ko: 하루 일과
+      position: 1
+      paragraphs:
+        - korean: 저는 아침 일곱 시에 일어나요.
+          translation: I wake up at 7 in the morning.
+        - korean: 아침을 먹고 학교에 가요.
+          translation: I eat breakfast and go to school.
+    - slug: at-the-cafe
+      title: At the Cafe
+      paragraphs:
+        - korean: 저는 카페에서 커피를 마셔요.
+  """
+
+  @tag :tmp_dir
+  test "imports readings and associates them with their deck", %{tmp_dir: dir} do
+    write_packs(dir, %{"daily_life.yml" => @reading_pack})
+
+    assert {:ok, stats} = Importer.import_dir(dir)
+    assert stats.readings == %{created: 2, updated: 0, unchanged: 0, retired: 0}
+
+    deck = Repo.get_by!(Deck, slug: "daily-life")
+    routine = Repo.get_by!(Reading, slug: "daily-routine")
+    assert routine.deck_id == deck.id
+    assert routine.title == "Daily Routine"
+    assert routine.title_ko == "하루 일과"
+    assert routine.position == 1
+    assert length(routine.paragraphs) == 2
+    assert hd(routine.paragraphs)["korean"] == "저는 아침 일곱 시에 일어나요."
+    assert hd(routine.paragraphs)["translation"] == "I wake up at 7 in the morning."
+
+    cafe = Repo.get_by!(Reading, slug: "at-the-cafe")
+    assert cafe.deck_id == deck.id
+    assert cafe.title == "At the Cafe"
+    assert cafe.title_ko == nil
+    assert cafe.position == 2
+  end
+
+  @tag :tmp_dir
+  test "re-importing unchanged readings writes nothing", %{tmp_dir: dir} do
+    write_packs(dir, %{"daily_life.yml" => @reading_pack})
+    assert {:ok, _} = Importer.import_dir(dir)
+
+    assert {:ok, stats} = Importer.import_dir(dir)
+    assert stats.readings == %{created: 0, updated: 0, unchanged: 2, retired: 0}
+  end
+
+  @tag :tmp_dir
+  test "updates changed readings and retires removed ones, keeping their ids", %{tmp_dir: dir} do
+    write_packs(dir, %{"daily_life.yml" => @reading_pack})
+    assert {:ok, _} = Importer.import_dir(dir)
+    original_routine = Repo.get_by!(Reading, slug: "daily-routine")
+    original_cafe = Repo.get_by!(Reading, slug: "at-the-cafe")
+
+    updated_pack = """
+    deck:
+      slug: daily-life
+      title: Daily Life
+      kind: vocab
+    readings:
+      - slug: daily-routine
+        title: My Daily Routine
+        paragraphs:
+          - korean: 저는 아침 일곱 시에 일어나요.
+    """
+
+    write_packs(dir, %{"daily_life.yml" => updated_pack})
+    assert {:ok, stats} = Importer.import_dir(dir)
+    assert stats.readings == %{created: 0, updated: 1, unchanged: 0, retired: 1}
+
+    updated_routine = Repo.get_by!(Reading, slug: "daily-routine")
+    assert updated_routine.id == original_routine.id
+    assert updated_routine.title == "My Daily Routine"
+    refute updated_routine.retired
+
+    retired_cafe = Repo.get_by!(Reading, slug: "at-the-cafe")
+    assert retired_cafe.id == original_cafe.id
+    assert retired_cafe.retired
+  end
+
+  @tag :tmp_dir
+  test "rejects duplicate reading slugs within the same pack", %{tmp_dir: dir} do
+    pack = """
+    deck:
+      slug: daily-life
+      title: Daily Life
+      kind: vocab
+    readings:
+      - slug: daily-routine
+        title: Routine One
+        paragraphs:
+          - korean: 안녕하세요.
+      - slug: daily-routine
+        title: Routine Two
+        paragraphs:
+          - korean: 반갑습니다.
+    """
+
+    write_packs(dir, %{"daily_life.yml" => pack})
+    assert {:error, errors} = Importer.import_dir(dir)
+    assert ~s[duplicate reading slug "daily-routine"] in errors
+  end
+
+  @tag :tmp_dir
+  test "rejects duplicate reading slugs across different packs", %{tmp_dir: dir} do
+    pack1 = """
+    deck:
+      slug: pack-one
+      title: Pack One
+      kind: vocab
+    readings:
+      - slug: shared-reading
+        title: Reading One
+        paragraphs:
+          - korean: 안녕하세요.
+    """
+
+    pack2 = """
+    deck:
+      slug: pack-two
+      title: Pack Two
+      kind: vocab
+    readings:
+      - slug: shared-reading
+        title: Reading Two
+        paragraphs:
+          - korean: 반갑습니다.
+    """
+
+    write_packs(dir, %{"pack1.yml" => pack1, "pack2.yml" => pack2})
+    assert {:error, errors} = Importer.import_dir(dir)
+
+    assert ~s[duplicate reading slug "shared-reading"] in errors
+  end
+
+  @tag :tmp_dir
+  test "rejects a reading without paragraphs", %{tmp_dir: dir} do
+    pack = """
+    deck:
+      slug: daily-life
+      title: Daily Life
+      kind: vocab
+    readings:
+      - slug: no-paragraphs
+        title: No Paragraphs
+    """
+
+    write_packs(dir, %{"daily_life.yml" => pack})
+    assert {:error, errors} = Importer.import_dir(dir)
+    assert "daily_life.yml: reading 1 (no-paragraphs): needs at least one paragraph" in errors
+  end
+
+  @tag :tmp_dir
+  test "rejects unknown keys in reading definition", %{tmp_dir: dir} do
+    pack = """
+    deck:
+      slug: daily-life
+      title: Daily Life
+      kind: vocab
+    readings:
+      - slug: valid-slug
+        title: Valid Title
+        unknown_key: invalid
+        paragraphs:
+          - korean: 안녕하세요.
+    """
+
+    write_packs(dir, %{"daily_life.yml" => pack})
+    assert {:error, errors} = Importer.import_dir(dir)
+    assert "daily_life.yml: reading 1 (valid-slug): unknown keys unknown_key" in errors
+  end
+
+  @tag :tmp_dir
+  test "normalizes english key and bare-string paragraph shorthand", %{tmp_dir: dir} do
+    pack = """
+    deck:
+      slug: daily-life
+      title: Daily Life
+      kind: vocab
+    readings:
+      - slug: paragraph-formats
+        title: Paragraph Formats
+        paragraphs:
+          - 저는 학생이에요.
+          - korean: 만나서 반가워요.
+            english: Nice to meet you.
+    """
+
+    write_packs(dir, %{"daily_life.yml" => pack})
+    assert {:ok, _stats} = Importer.import_dir(dir)
+
+    reading = Repo.get_by!(Reading, slug: "paragraph-formats")
+
+    assert reading.paragraphs == [
+             %{"korean" => "저는 학생이에요.", "translation" => nil},
+             %{"korean" => "만나서 반가워요.", "translation" => "Nice to meet you."}
+           ]
+  end
+
+  @tag :tmp_dir
+  test "rejects a pack when readings is not a list", %{tmp_dir: dir} do
+    pack = """
+    deck:
+      slug: daily-life
+      title: Daily Life
+      kind: vocab
+    readings: "not-a-list"
+    """
+
+    write_packs(dir, %{"daily_life.yml" => pack})
+    assert {:error, errors} = Importer.import_dir(dir)
+    assert "daily_life.yml: `readings` must be a list" in errors
+  end
+
+  @tag :tmp_dir
+  test "rejects a pack with empty items, grammar, and readings", %{tmp_dir: dir} do
+    pack = """
+    deck:
+      slug: daily-life
+      title: Daily Life
+      kind: vocab
+    items: []
+    grammar: []
+    readings: []
+    """
+
+    write_packs(dir, %{"daily_life.yml" => pack})
+    assert {:error, errors} = Importer.import_dir(dir)
+    assert "daily_life.yml: needs `items`, `grammar`, `readings`, or any combination" in errors
+  end
+
+  @tag :tmp_dir
+  test "rejects unknown keys in reading paragraphs", %{tmp_dir: dir} do
+    pack = """
+    deck:
+      slug: daily-life
+      title: Daily Life
+      kind: vocab
+    readings:
+      - slug: valid-slug
+        title: Valid Title
+        paragraphs:
+          - korean: 안녕하세요.
+            meaning: Hello.
+    """
+
+    write_packs(dir, %{"daily_life.yml" => pack})
+    assert {:error, errors} = Importer.import_dir(dir)
+    assert "daily_life.yml: reading 1 (valid-slug) paragraph 1: unknown keys meaning" in errors
+  end
+
+  @tag :tmp_dir
+  test "rejects non-text translations in reading paragraphs", %{tmp_dir: dir} do
+    pack = """
+    deck:
+      slug: daily-life
+      title: Daily Life
+      kind: vocab
+    readings:
+      - slug: valid-slug
+        title: Valid Title
+        paragraphs:
+          - korean: 안녕하세요.
+            translation: 42
+    """
+
+    write_packs(dir, %{"daily_life.yml" => pack})
+    assert {:error, errors} = Importer.import_dir(dir)
+
+    assert "daily_life.yml: reading 1 (valid-slug) paragraph 1: translation must be text" in errors
   end
 end

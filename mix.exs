@@ -60,6 +60,7 @@ defmodule Hanguko.MixProject do
           Hanguko.Content.Importer.Planner,
           Hanguko.Content.Importer.Validator,
           Hanguko.Content.Item,
+          Hanguko.Content.Reading,
           Hanguko.Content.Queries
         ],
         "Spaced repetition": [

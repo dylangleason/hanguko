@@ -22,6 +22,7 @@ defmodule Hanguko.Content.Deck do
     field :item_count, :integer, virtual: true
 
     has_many :items, Hanguko.Content.Item
+    has_many :readings, Hanguko.Content.Reading
 
     timestamps(type: :utc_datetime)
   end

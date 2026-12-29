@@ -58,6 +58,20 @@ defmodule Hanguko.Content.Importer do
             politeness: casual
             variant_of: 잘 지냈어요?   # stored as "<deck slug>/잘 지냈어요?"
 
+  A pack may also include readings for reading comprehension practice. Each
+  reading belongs to the deck and consists of sequential paragraphs:
+
+      readings:
+        - slug: market-day
+          title: Market Day
+          title_ko: 장날
+          level: 1          # optional, defaults to deck level
+          position: 1       # optional, defaults to file order
+          paragraphs:
+            - korean: 오늘 저는 시장에 갑니다.
+              translation: Today I go to the market.   # optional (also accepts `english:`)
+            - 집에서 맛있는 음식을 요리합니다.            # shorthand string for korean-only paragraphs
+
   An item's identity is `"<deck slug>/<key>"`, where `key` defaults to its
   Korean text. Its position is its order in the file, examples last.
 
@@ -65,7 +79,7 @@ defmodule Hanguko.Content.Importer do
 
     * every pack is validated before anything is written;
     * rows whose content did not change are left untouched;
-    * decks and items that disappeared from the packs are marked `retired`
+    * decks, items, grammar points, and readings that disappeared from the packs are marked `retired`
       instead of being deleted, so users' review history survives.
 
   The import pipeline runs in four passes:
@@ -86,7 +100,7 @@ defmodule Hanguko.Content.Importer do
   @doc """
   Imports every `*.yml` pack under `path` (recursively).
 
-  Returns `{:ok, %{decks: stats, items: stats}}` where each `stats` map counts
+  Returns `{:ok, %{decks: stats, items: stats, grammar_points: stats, readings: stats}}` where each `stats` map counts
   `:created`, `:updated`, `:unchanged` and `:retired` rows, or
   `{:error, messages}` with human-readable messages naming the offending
   file and item. Nothing is written when there are errors.
@@ -104,7 +118,8 @@ defmodule Hanguko.Content.Importer do
     %{
       decks: Queries.all_decks() |> Repo.all() |> Map.new(&{&1.slug, &1}),
       items: Queries.all_items() |> Repo.all() |> Map.new(&{&1.source_key, &1}),
-      grammar_points: Queries.all_grammar_points() |> Repo.all() |> Map.new(&{&1.slug, &1})
+      grammar_points: Queries.all_grammar_points() |> Repo.all() |> Map.new(&{&1.slug, &1}),
+      readings: Queries.all_readings() |> Repo.all() |> Map.new(&{&1.slug, &1})
     }
   end
 end

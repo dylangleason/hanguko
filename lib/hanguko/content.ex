@@ -1,6 +1,6 @@
 defmodule Hanguko.Content do
   @moduledoc """
-  The global curriculum: decks and their items. Content is read-only at
+  The global curriculum: decks, their items, grammar points and readings. Content is read-only at
   runtime; it is maintained as YAML packs in `priv/content` and loaded with
   `mix hanguko.content.import`.
 
@@ -147,5 +147,28 @@ defmodule Hanguko.Content do
   def unmark_grammar_learned(%Scope{user: user}, %GrammarPoint{id: point_id}) do
     {count, _} = Repo.delete_all(Queries.grammar_progress(user.id, point_id))
     {:ok, count}
+  end
+
+  ## Readings
+
+  @doc """
+  Lists active readings belonging to the deck with `deck_id`, in position order.
+  """
+  def list_readings_for_deck(deck_id) do
+    Queries.active_readings()
+    |> Queries.readings_for_deck(deck_id)
+    |> Repo.all()
+  end
+
+  @doc """
+  Gets an active reading by slug, with its deck preloaded.
+
+  Raises `Ecto.NoResultsError` if the reading does not exist.
+  """
+  def get_reading_by_slug!(slug) do
+    Queries.active_readings()
+    |> Queries.reading_by_slug(slug)
+    |> Queries.with_deck()
+    |> Repo.one!()
   end
 end
