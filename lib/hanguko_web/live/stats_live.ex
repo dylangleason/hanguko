@@ -88,8 +88,7 @@ defmodule HangukoWeb.StatsLive do
             <span
               :for={reviews <- [0, 1, 2, 3]}
               class={["size-3 rounded-[2px]", heat_class(reviews, 3)]}
-            ></span>
-            More
+            ></span> More
           </div>
 
           <details id="activity-table" class="mt-3 text-sm">
