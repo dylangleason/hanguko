@@ -228,4 +228,37 @@ defmodule Hanguko.ContentTest do
       assert Content.speech_texts() == []
     end
   end
+
+  describe "readings" do
+    test "list_readings_for_deck/1 returns active readings in position order" do
+      deck = deck_fixture()
+      second = reading_fixture(deck, position: 2, title: "Second")
+      first = reading_fixture(deck, position: 1, title: "First")
+      _retired = reading_fixture(deck, position: 3, retired: true)
+      other_deck = deck_fixture()
+      _other = reading_fixture(other_deck)
+
+      readings = Content.list_readings_for_deck(deck.id)
+      assert Enum.map(readings, & &1.id) == [first.id, second.id]
+    end
+
+    test "get_reading_by_slug!/1 returns reading with deck preloaded" do
+      deck = deck_fixture()
+      reading = reading_fixture(deck, slug: "my-reading")
+
+      found = Content.get_reading_by_slug!("my-reading")
+      assert found.id == reading.id
+      assert found.deck.id == deck.id
+
+      assert_raise Ecto.NoResultsError, fn ->
+        Content.get_reading_by_slug!("nonexistent")
+      end
+
+      retired = reading_fixture(deck, slug: "retired-reading", retired: true)
+
+      assert_raise Ecto.NoResultsError, fn ->
+        Content.get_reading_by_slug!(retired.slug)
+      end
+    end
+  end
 end

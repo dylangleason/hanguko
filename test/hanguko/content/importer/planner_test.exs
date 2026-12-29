@@ -30,7 +30,8 @@ defmodule Hanguko.Content.Importer.PlannerTest do
              "metadata" => %{}
            }, []}
         ],
-        grammar: []
+        grammar: [],
+        readings: []
       }
     ]
 
@@ -50,7 +51,8 @@ defmodule Hanguko.Content.Importer.PlannerTest do
         slug: "food",
         deck: %{"slug" => "food", "title" => "Food", "kind" => "vocab"},
         items: [],
-        grammar: []
+        grammar: [],
+        readings: []
       }
     ]
 
@@ -74,7 +76,22 @@ defmodule Hanguko.Content.Importer.PlannerTest do
              "position" => 1
            }, []}
         ],
-        grammar: []
+        grammar: [
+          %{
+            label: "a.yml: grammar 1",
+            slug: "dupe-point",
+            attrs: %{
+              "slug" => "dupe-point",
+              "title" => "Point A",
+              "pattern" => "P",
+              "explanation" => "E",
+              "level" => 1,
+              "position" => 1
+            },
+            examples: []
+          }
+        ],
+        readings: []
       },
       %{
         file: "b.yml",
@@ -90,12 +107,70 @@ defmodule Hanguko.Content.Importer.PlannerTest do
              "position" => 1
            }, []}
         ],
-        grammar: []
+        grammar: [
+          %{
+            label: "b.yml: grammar 1",
+            slug: "dupe-point",
+            attrs: %{
+              "slug" => "dupe-point",
+              "title" => "Point B",
+              "pattern" => "P",
+              "explanation" => "E",
+              "level" => 1,
+              "position" => 1
+            },
+            examples: []
+          }
+        ],
+        readings: []
       }
     ]
 
     assert {:error, errors} = Planner.plan(packs)
-    assert ~s[duplicate deck slug "dupe" (add an explicit `key` to one of them)] in errors
+    assert ~s[duplicate deck slug "dupe"] in errors
+    assert ~s[duplicate grammar slug "dupe-point"] in errors
     assert ~s[duplicate item key "dupe/배" (add an explicit `key` to one of them)] in errors
+  end
+
+  test "plans changesets for readings and detects duplicate reading slugs" do
+    packs = [
+      %{
+        file: "readings.yml",
+        slug: "reading-deck",
+        deck: %{"slug" => "reading-deck", "title" => "Reading Deck", "kind" => "vocab"},
+        items: [],
+        grammar: [],
+        readings: [
+          %{
+            label: "readings.yml: reading 1",
+            slug: "my-reading",
+            attrs: %{
+              "slug" => "my-reading",
+              "title" => "My Reading",
+              "paragraphs" => [%{"korean" => "안녕하세요."}],
+              "level" => 1,
+              "position" => 1,
+              "retired" => false
+            }
+          },
+          %{
+            label: "readings.yml: reading 2",
+            slug: "my-reading",
+            attrs: %{
+              "slug" => "my-reading",
+              "title" => "Dupe Reading",
+              "paragraphs" => [%{"korean" => "반갑습니다."}],
+              "level" => 1,
+              "position" => 2,
+              "retired" => false
+            }
+          }
+        ]
+      }
+    ]
+
+    assert {:error, errors} = Planner.plan(packs)
+
+    assert ~s[duplicate reading slug "my-reading"] in errors
   end
 end

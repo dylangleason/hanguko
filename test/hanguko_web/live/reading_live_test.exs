@@ -1,0 +1,187 @@
+defmodule HangukoWeb.ReadingLiveTest do
+  use HangukoWeb.ConnCase, async: true
+
+  import Phoenix.LiveViewTest
+  import Hanguko.ContentFixtures
+
+  setup do
+    deck = deck_fixture(title: "Food Deck", slug: "food-deck")
+
+    reading =
+      reading_fixture(deck,
+        slug: "morning-routine",
+        title: "Morning Routine",
+        title_ko: "아침 일과",
+        paragraphs: [
+          %{
+            "korean" => "저는 아침 일곱 시에 일어납니다.",
+            "translation" => "I wake up at seven in the morning."
+          },
+          %{
+            "korean" => "물을 한 잔 마시고 산책을 합니다.",
+            "translation" => "I drink a glass of water and take a walk."
+          }
+        ]
+      )
+
+    %{deck: deck, reading: reading}
+  end
+
+  describe "show reading" do
+    test "displays reading title, deck link, and formatted paragraphs", %{
+      conn: conn,
+      deck: deck,
+      reading: reading
+    } do
+      {:ok, view, _html} = live(conn, ~p"/readings/#{reading.slug}")
+
+      assert has_element?(view, "#reading-content")
+      assert has_element?(view, "#reading-title", "Morning Routine")
+      assert has_element?(view, "#reading-title-ko", "아침 일과")
+      assert has_element?(view, "#paragraph-0", "저는 아침 일곱 시에 일어납니다.")
+      assert has_element?(view, "#paragraph-1", "물을 한 잔 마시고 산책을 합니다.")
+      assert has_element?(view, "#back-to-deck[href='/decks/#{deck.slug}']")
+    end
+
+    test "navigates back to the deck from reading view", %{
+      conn: conn,
+      deck: deck,
+      reading: reading
+    } do
+      {:ok, view, _html} = live(conn, ~p"/readings/#{reading.slug}")
+
+      view
+      |> element("#back-to-deck")
+      |> render_click()
+
+      assert_redirect(view, ~p"/decks/#{deck.slug}")
+    end
+
+    test "toggles translations on and off", %{conn: conn, reading: reading} do
+      {:ok, view, _html} = live(conn, ~p"/readings/#{reading.slug}")
+
+      # Initially translations are hidden
+      refute has_element?(view, "#translation-0")
+      refute has_element?(view, "#translation-1")
+
+      # Click global toggle to show all translations
+      view |> element("#toggle-translations") |> render_click()
+
+      assert has_element?(view, "#translation-0", "I wake up at seven in the morning.")
+      assert has_element?(view, "#translation-1", "I drink a glass of water and take a walk.")
+
+      # Click global toggle again to hide all translations
+      view |> element("#toggle-translations") |> render_click()
+
+      refute has_element?(view, "#translation-0")
+      refute has_element?(view, "#translation-1")
+    end
+
+    @tag :tmp_dir
+    test "end-to-end: pack import, deck listing, navigation, and text rendering", %{
+      conn: conn,
+      tmp_dir: dir
+    } do
+      pack = """
+      deck:
+        slug: daily-life
+        title: Daily Life
+        title_ko: 일상 생활
+        kind: vocab
+        position: 1
+      defaults:
+        kind: word
+      items:
+        - korean: 아침
+          meaning: morning
+      readings:
+        - slug: my-morning
+          title: My Morning
+          title_ko: 나의 아침
+          paragraphs:
+            - korean: 저는 아침 일곱 시에 일어나요.
+              translation: I wake up at 7 in the morning.
+            - korean: 따뜻한 커피를 마셔요.
+              translation: I drink warm coffee.
+      """
+
+      path = Path.join(dir, "daily_life.yml")
+      File.write!(path, pack)
+
+      assert {:ok, stats} = Hanguko.Content.Importer.import_dir(dir)
+      assert stats.readings.created == 1
+
+      # 1. Deck detail page lists available reading
+      {:ok, deck_view, _html} = live(conn, ~p"/decks/daily-life")
+      assert has_element?(deck_view, "#readings")
+      assert has_element?(deck_view, "#deck-readings", "My Morning")
+      assert has_element?(deck_view, "#read-reading-my-morning")
+
+      # 2. Navigate from deck to reading view
+      deck_view
+      |> element("#read-reading-my-morning")
+      |> render_click()
+
+      assert_redirect(deck_view, ~p"/readings/my-morning")
+
+      # 3. Reading view displays title, paragraphs, and back link
+      {:ok, reading_view, _html} = live(conn, ~p"/readings/my-morning")
+      assert has_element?(reading_view, "#reading-title", "My Morning")
+      assert has_element?(reading_view, "#reading-title-ko", "나의 아침")
+      assert has_element?(reading_view, "#paragraph-0", "저는 아침 일곱 시에 일어나요.")
+      assert has_element?(reading_view, "#paragraph-1", "따뜻한 커피를 마셔요.")
+      assert has_element?(reading_view, "#back-to-deck[href='/decks/daily-life']")
+
+      # 4. Navigate back to deck
+      reading_view
+      |> element("#back-to-deck")
+      |> render_click()
+
+      assert_redirect(reading_view, ~p"/decks/daily-life")
+    end
+
+    test "renders cleanly without translation toggles when no translations are provided", %{
+      conn: conn,
+      deck: deck
+    } do
+      reading =
+        reading_fixture(deck,
+          slug: "korean-only",
+          title: "Korean Only",
+          paragraphs: [
+            %{"korean" => "한국어로만 작성된 글입니다."},
+            %{"korean" => "번역이 없습니다."}
+          ]
+        )
+
+      {:ok, view, _html} = live(conn, ~p"/readings/#{reading.slug}")
+
+      assert has_element?(view, "#reading-content")
+      assert has_element?(view, "#paragraph-0", "한국어로만 작성된 글입니다.")
+      assert has_element?(view, "#paragraph-1", "번역이 없습니다.")
+
+      refute has_element?(view, "#toggle-translations")
+      refute has_element?(view, "#toggle-translation-0")
+      refute has_element?(view, "#toggle-translation-1")
+      refute has_element?(view, "#translation-0")
+      refute has_element?(view, "#translation-1")
+    end
+
+    test "toggles individual paragraph translations", %{conn: conn, reading: reading} do
+      {:ok, view, _html} = live(conn, ~p"/readings/#{reading.slug}")
+
+      refute has_element?(view, "#translation-0")
+      refute has_element?(view, "#translation-1")
+
+      view |> element("#toggle-translation-0") |> render_click()
+
+      assert has_element?(view, "#translation-0", "I wake up at seven in the morning.")
+      refute has_element?(view, "#translation-1")
+
+      view |> element("#toggle-translation-0") |> render_click()
+
+      refute has_element?(view, "#translation-0")
+      refute has_element?(view, "#translation-1")
+    end
+  end
+end

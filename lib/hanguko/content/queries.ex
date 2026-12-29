@@ -5,12 +5,12 @@ defmodule Hanguko.Content.Queries do
 
   Functions here build `Ecto.Query` structs and never touch the database; the
   caller decides what to run, and inside which transaction. Queries name
-  their bindings (`:deck`, `:item`, `:grammar_point`) so the narrowing
+  their bindings (`:deck`, `:item`, `:grammar_point`, `:reading`) so the narrowing
   functions can be chained onto any query that has the binding they need.
   """
   import Ecto.Query, warn: false
 
-  alias Hanguko.Content.{Deck, GrammarPoint, GrammarProgress, Item}
+  alias Hanguko.Content.{Deck, GrammarPoint, GrammarProgress, Item, Reading}
 
   ## Decks
 
@@ -140,6 +140,28 @@ defmodule Hanguko.Content.Queries do
       where: p.user_id == ^user_id and p.grammar_point_id == ^grammar_point_id
   end
 
+  ## Readings
+
+  @doc "Readings that haven't been retired, in position order."
+  def active_readings do
+    from r in Reading, as: :reading, where: not r.retired, order_by: [r.position, r.id]
+  end
+
+  @doc "Narrows a query with a `:reading` binding to readings belonging to `deck_id`."
+  def readings_for_deck(query, deck_id) do
+    where(query, [reading: r], r.deck_id == ^deck_id)
+  end
+
+  @doc "Narrows a query with a `:reading` binding to the reading with `slug`."
+  def reading_by_slug(query, slug) do
+    where(query, [reading: r], r.slug == ^slug)
+  end
+
+  @doc "Preloads a reading's deck."
+  def with_deck(query) do
+    preload(query, [:deck])
+  end
+
   ## Importing
 
   @doc "All decks (including retired), for diffing against incoming content packs."
@@ -165,5 +187,13 @@ defmodule Hanguko.Content.Queries do
   @doc "Active grammar points whose slug isn't among `slugs`."
   def missing_grammar_points(slugs) do
     from g in GrammarPoint, where: g.slug not in ^slugs and not g.retired
+  end
+
+  @doc "All readings (including retired), for diffing against incoming content packs."
+  def all_readings, do: from(r in Reading, as: :reading)
+
+  @doc "Active readings whose slug isn't among `slugs`."
+  def missing_readings(slugs) do
+    from r in Reading, where: r.slug not in ^slugs and not r.retired
   end
 end

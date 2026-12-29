@@ -7,19 +7,20 @@ defmodule Hanguko.Content.Importer.Planner do
   validity without performing any database I/O directly.
   """
   alias Ecto.Changeset
-  alias Hanguko.Content.{Deck, GrammarPoint, Item}
+  alias Hanguko.Content.{Deck, GrammarPoint, Item, Reading}
   alias Hanguko.Content.Importer.Pack
 
   @doc """
   Builds changesets for each pack and validates them against existing database state.
 
-  Checks for duplicate deck slugs, grammar slugs, item keys, and changeset errors.
+  Checks for duplicate deck slugs, grammar slugs, item keys, reading slugs, and changeset errors.
   Returns `{:ok, planned_packs}` or `{:error, messages}`.
   """
-  def plan(packs, existing \\ %{decks: %{}, items: %{}, grammar_points: %{}}) do
+  def plan(packs, existing \\ %{decks: %{}, items: %{}, grammar_points: %{}, readings: %{}}) do
     existing_decks = Map.get(existing, :decks, %{})
     existing_items = Map.get(existing, :items, %{})
     existing_points = Map.get(existing, :grammar_points, %{})
+    existing_readings = Map.get(existing, :readings, %{})
 
     item_changesets = fn built ->
       for {label, attrs, []} <- built do
@@ -43,23 +44,43 @@ defmodule Hanguko.Content.Importer.Planner do
             }
           end
 
+        readings =
+          for reading <- pack.readings, reading.attrs do
+            existing_reading = existing_readings[reading.slug] || %Reading{}
+
+            %{
+              label: reading.label,
+              slug: reading.slug,
+              reading: Reading.import_changeset(existing_reading, reading.attrs)
+            }
+          end
+
         %{
           file: pack.file,
           slug: pack.slug,
           deck: deck,
           items: item_changesets.(pack.items),
-          grammar: grammar
+          grammar: grammar,
+          readings: readings
         }
       end)
 
     errors =
       duplicates(Enum.map(packs, & &1.slug), "deck slug") ++
         duplicates(for(pack <- packs, point <- pack.grammar, do: point.slug), "grammar slug") ++
-        duplicates(Pack.all_source_keys(packs), "item key") ++
+        duplicates(for(pack <- packs, reading <- pack.readings, do: reading.slug), "reading slug") ++
+        duplicates(
+          Pack.all_source_keys(packs),
+          "item key",
+          " (add an explicit `key` to one of them)"
+        ) ++
         Enum.flat_map(planned, fn pack ->
           changeset_errors(pack.deck, "#{pack.file}: deck") ++
             Enum.flat_map(pack.grammar, fn point ->
               changeset_errors(point.point, point.label)
+            end) ++
+            Enum.flat_map(pack.readings, fn reading ->
+              changeset_errors(reading.reading, reading.label)
             end) ++
             Enum.flat_map(Pack.all_items(pack), fn {label, cs} ->
               changeset_errors(cs, label)
@@ -72,13 +93,11 @@ defmodule Hanguko.Content.Importer.Planner do
     end
   end
 
-  defp duplicates(values, what) do
+  defp duplicates(values, what, hint \\ "") do
     values
     |> Enum.frequencies()
     |> Enum.filter(fn {_, count} -> count > 1 end)
-    |> Enum.map(fn {value, _} ->
-      "duplicate #{what} #{inspect(value)} (add an explicit `key` to one of them)"
-    end)
+    |> Enum.map(fn {value, _} -> "duplicate #{what} #{inspect(value)}#{hint}" end)
   end
 
   defp changeset_errors(%Changeset{valid?: true}, _label), do: []

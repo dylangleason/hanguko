@@ -1,10 +1,10 @@
 defmodule Hanguko.ContentFixtures do
   @moduledoc """
-  Test helpers for creating decks and items directly, without YAML packs.
+  Test helpers for creating decks, items, and readings directly, without YAML packs.
   """
 
   alias Hanguko.Repo
-  alias Hanguko.Content.{Deck, GrammarPoint, Item}
+  alias Hanguko.Content.{Deck, GrammarPoint, Item, Reading}
 
   def deck_fixture(attrs \\ %{}) do
     n = System.unique_integer([:positive])
@@ -67,6 +67,27 @@ defmodule Hanguko.ContentFixtures do
 
     %Item{deck_id: deck.id}
     |> Item.import_changeset(Map.put_new(attrs, :source_key, "#{deck.slug}/#{n}"))
+    |> Repo.insert!()
+  end
+
+  def reading_fixture(%Deck{} = deck, attrs \\ %{}) do
+    n = System.unique_integer([:positive])
+
+    attrs =
+      Enum.into(attrs, %{
+        slug: "reading-#{n}",
+        title: "Reading #{n}",
+        title_ko: "독서 #{n}",
+        level: 1,
+        position: n,
+        paragraphs: [
+          %{"korean" => "안녕하세요.", "translation" => "Hello."},
+          %{"korean" => "반갑습니다.", "translation" => "Nice to meet you."}
+        ]
+      })
+
+    %Reading{deck_id: deck.id}
+    |> Reading.import_changeset(attrs)
     |> Repo.insert!()
   end
 end

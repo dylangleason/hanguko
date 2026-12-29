@@ -150,4 +150,19 @@ defmodule Hanguko.Content.PacksTest do
       assert item.metadata["politeness"] in [nil, "formal", "polite", "casual"]
     end
   end
+
+  test "readings have titles and valid paragraphs" do
+    readings = Hanguko.Repo.all(Hanguko.Content.Reading)
+    refute readings == []
+
+    for reading <- readings do
+      assert reading.title, "#{reading.slug} has no title"
+      refute reading.paragraphs == [], "#{reading.slug} has no paragraphs"
+
+      for paragraph <- reading.paragraphs do
+        assert is_binary(paragraph["korean"]) and paragraph["korean"] != "",
+               "#{reading.slug} has invalid paragraph: #{inspect(paragraph)}"
+      end
+    end
+  end
 end
