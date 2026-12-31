@@ -183,5 +183,84 @@ defmodule HangukoWeb.ReadingLiveTest do
       refute has_element?(view, "#translation-0")
       refute has_element?(view, "#translation-1")
     end
+
+    test "global toggle interacts with per-paragraph toggles", %{conn: conn, reading: reading} do
+      {:ok, view, _html} = live(conn, ~p"/readings/#{reading.slug}")
+
+      # Reveal a single paragraph on its own
+      view |> element("#toggle-translation-0") |> render_click()
+
+      assert has_element?(view, "#translation-0")
+      refute has_element?(view, "#translation-1")
+
+      # The global toggle reveals the rest, since not all were visible yet
+      view |> element("#toggle-translations") |> render_click()
+
+      assert has_element?(view, "#translation-0")
+      assert has_element?(view, "#translation-1")
+
+      # With everything visible, the global toggle hides all of it
+      view |> element("#toggle-translations") |> render_click()
+
+      refute has_element?(view, "#translation-0")
+      refute has_element?(view, "#translation-1")
+
+      # Per-paragraph controls still work after a global toggle
+      view |> element("#toggle-translation-1") |> render_click()
+
+      assert has_element?(view, "#translation-1")
+      refute has_element?(view, "#translation-0")
+    end
+
+    test "global toggle only reveals paragraphs that have translations", %{
+      conn: conn,
+      deck: deck
+    } do
+      reading =
+        reading_fixture(deck,
+          slug: "partial-translations",
+          title: "Partial Translations",
+          paragraphs: [
+            %{"korean" => "첫 번째 문장입니다.", "translation" => "First sentence."},
+            %{"korean" => "두 번째 문장에는 번역이 없습니다."},
+            %{"korean" => "세 번째 문장입니다.", "translation" => "Third sentence."}
+          ]
+        )
+
+      {:ok, view, _html} = live(conn, ~p"/readings/#{reading.slug}")
+
+      # The paragraph without a translation gets no control at all
+      refute has_element?(view, "#toggle-translation-1")
+      assert has_element?(view, "#toggle-translation-0")
+      assert has_element?(view, "#toggle-translation-2")
+
+      view |> element("#toggle-translations") |> render_click()
+
+      assert has_element?(view, "#translation-0", "First sentence.")
+      refute has_element?(view, "#translation-1")
+      assert has_element?(view, "#translation-2", "Third sentence.")
+    end
+
+    test "blank translations are not treated as translatable", %{conn: conn, deck: deck} do
+      reading =
+        reading_fixture(deck,
+          slug: "blank-translation",
+          title: "Blank Translation",
+          paragraphs: [
+            %{"korean" => "번역이 빈 문장입니다.", "translation" => ""},
+            %{"korean" => "두 번째 문장입니다.", "translation" => "Second sentence."}
+          ]
+        )
+
+      {:ok, view, _html} = live(conn, ~p"/readings/#{reading.slug}")
+
+      refute has_element?(view, "#toggle-translation-0")
+      assert has_element?(view, "#toggle-translation-1")
+
+      view |> element("#toggle-translations") |> render_click()
+
+      refute has_element?(view, "#translation-0")
+      assert has_element?(view, "#translation-1", "Second sentence.")
+    end
   end
 end

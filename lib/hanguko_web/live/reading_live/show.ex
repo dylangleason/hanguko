@@ -2,8 +2,22 @@ defmodule HangukoWeb.ReadingLive.Show do
   @moduledoc """
   Displays a reading for comprehension practice.
 
-  Learners can read formatted Korean paragraphs, toggle English translations
-  visible or hidden, and return to the parent deck.
+  Learners read formatted Korean paragraphs and return to the parent deck.
+  English translations start hidden so the passage can be self-tested before
+  translation aids are revealed. Two controls reveal them again:
+
+    * a global toggle reveals or hides every paragraph that carries a
+      translation. It shows all translations unless every translatable
+      paragraph is already revealed, then hides all of them
+    * a per-paragraph toggle reveals or hides a single translation, so
+      learners can check themselves paragraph by paragraph
+
+  Only paragraphs whose `translation` is a non-blank string count as
+  translatable: they get a control, and the global toggle only ever touches
+  those. A reading without any translations renders no toggles at all.
+
+  Visibility lives in socket assigns (`revealed_indices`), not the URL, so
+  toggles never survive a reload or a navigation away and back.
   """
   use HangukoWeb, :live_view
 
@@ -11,6 +25,11 @@ defmodule HangukoWeb.ReadingLive.Show do
 
   @impl true
   def render(assigns) do
+    all_visible? =
+      all_translations_visible?(assigns.revealed_indices, assigns.translatable_indices)
+
+    assigns = assign(assigns, :all_visible?, all_visible?)
+
     ~H"""
     <Layouts.app
       flash={@flash}
@@ -51,21 +70,12 @@ defmodule HangukoWeb.ReadingLive.Show do
           <button
             type="button"
             id="toggle-translations"
+            aria-pressed={to_string(@all_visible?)}
             phx-click="toggle_all_translations"
             class="inline-flex cursor-pointer items-center gap-1.5 rounded-field border border-base-300 bg-base-100 px-3 py-1.5 text-sm text-base-content/70 transition hover:bg-base-200 hover:text-base-content"
           >
-            <.icon
-              name={
-                if(all_translations_visible?(@revealed_indices, @translatable_indices),
-                  do: "hero-eye-slash",
-                  else: "hero-eye"
-                )
-              }
-              class="size-4"
-            />
-            {if all_translations_visible?(@revealed_indices, @translatable_indices),
-              do: "Hide translations",
-              else: "Show translations"}
+            <.icon name={if(@all_visible?, do: "hero-eye-slash", else: "hero-eye")} class="size-4" />
+            {if @all_visible?, do: "Hide translations", else: "Show translations"}
           </button>
         </div>
 
@@ -83,6 +93,7 @@ defmodule HangukoWeb.ReadingLive.Show do
               <button
                 type="button"
                 id={"toggle-translation-#{index}"}
+                aria-pressed={to_string(MapSet.member?(@revealed_indices, index))}
                 phx-click="toggle_paragraph_translation"
                 phx-value-index={index}
                 class="inline-flex cursor-pointer items-center gap-1 text-xs text-base-content/50 transition hover:text-base-content/80"
