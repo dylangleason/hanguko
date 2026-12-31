@@ -83,6 +83,21 @@ readings:
   - slug: market-day
     title: Market Day
     title_ko: 장날
+    # The passage uses these items and grammar points; the reading unlocks
+    # once the learner has reached the Learned State for all of them.
+    dependencies:
+      items:
+        - 과일
+        - 사과
+        - 채소
+        - 계란
+        - 우유
+        - 음식
+      grammar_points:
+        - topic-eun-neun
+        - subject-i-ga
+        - object-eul-reul
+        - place-e-eseo
     paragraphs:
       - korean: 오늘 저는 시장에 갑니다. 시장에는 맛있는 과일과 신선한 채소가 많습니다.
         translation: Today I go to the market. At the market, there are many delicious fruits and fresh vegetables.

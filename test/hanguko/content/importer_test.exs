@@ -1,7 +1,15 @@
 defmodule Hanguko.Content.ImporterTest do
   use Hanguko.DataCase, async: true
 
-  alias Hanguko.Content.{Deck, GrammarPoint, Importer, Item, Reading}
+  alias Hanguko.Content.{
+    Deck,
+    GrammarPoint,
+    Importer,
+    Item,
+    Reading,
+    ReadingGrammarDependency,
+    ReadingItemDependency
+  }
 
   @food """
   deck:
@@ -798,5 +806,393 @@ defmodule Hanguko.Content.ImporterTest do
     assert {:error, errors} = Importer.import_dir(dir)
 
     assert "daily_life.yml: reading 1 (valid-slug) paragraph 1: translation must be text" in errors
+  end
+
+  @dependency_pack """
+  deck:
+    slug: food
+    title: Food
+    kind: vocab
+    position: 1
+  defaults:
+    kind: word
+  items:
+    - korean: 사과
+      meaning: apple
+    - korean: 계란
+      meaning: egg
+  grammar:
+    - slug: ieyo
+      title: 이에요 / 예요
+      pattern: N + 이에요/예요
+      explanation: |
+        Marking a noun as a statement.
+      examples:
+        - korean: 학생이에요.
+          meaning: I am a student.
+          cloze: 이에요
+  readings:
+    - slug: market-day
+      title: Market Day
+      paragraphs:
+        - korean: 사과와 계란을 삽니다.
+      dependencies:
+        items:
+          - 사과
+          - food/계란
+        grammar_points:
+          - ieyo
+  """
+
+  @tag :tmp_dir
+  test "imports reading dependencies, resolving item and grammar references", %{
+    tmp_dir: dir
+  } do
+    write_packs(dir, %{"food.yml" => @dependency_pack})
+
+    assert {:ok, _stats} = Importer.import_dir(dir)
+
+    reading = Repo.get_by!(Reading, slug: "market-day")
+    apple = Repo.get_by!(Item, source_key: "food/사과")
+    egg = Repo.get_by!(Item, source_key: "food/계란")
+    point = Repo.get_by!(GrammarPoint, slug: "ieyo")
+
+    item_deps =
+      Repo.all(
+        from d in ReadingItemDependency,
+          where: d.reading_id == ^reading.id,
+          order_by: [asc: d.item_id]
+      )
+
+    assert item_deps |> Enum.map(& &1.item_id) |> Enum.sort() == Enum.sort([apple.id, egg.id])
+
+    grammar_deps =
+      Repo.all(from d in ReadingGrammarDependency, where: d.reading_id == ^reading.id)
+
+    assert Enum.map(grammar_deps, & &1.grammar_point_id) == [point.id]
+  end
+
+  @tag :tmp_dir
+  test "re-importing unchanged reading dependencies writes nothing", %{tmp_dir: dir} do
+    write_packs(dir, %{"food.yml" => @dependency_pack})
+    assert {:ok, _} = Importer.import_dir(dir)
+
+    before = {Repo.all(ReadingItemDependency), Repo.all(ReadingGrammarDependency)}
+
+    assert {:ok, _} = Importer.import_dir(dir)
+
+    assert {Repo.all(ReadingItemDependency), Repo.all(ReadingGrammarDependency)} == before
+  end
+
+  @tag :tmp_dir
+  test "syncs reading dependencies when the pack changes", %{tmp_dir: dir} do
+    write_packs(dir, %{"food.yml" => @dependency_pack})
+    assert {:ok, _} = Importer.import_dir(dir)
+
+    reading = Repo.get_by!(Reading, slug: "market-day")
+    apple = Repo.get_by!(Item, source_key: "food/사과")
+    egg = Repo.get_by!(Item, source_key: "food/계란")
+
+    # 사과 drops out, 계란 stays, and the grammar dependency is removed.
+    updated_pack = """
+    deck:
+      slug: food
+      title: Food
+      kind: vocab
+      position: 1
+    defaults:
+      kind: word
+    items:
+      - korean: 사과
+        meaning: apple
+      - korean: 계란
+        meaning: egg
+    grammar:
+      - slug: ieyo
+        title: 이에요 / 예요
+        pattern: N + 이에요/예요
+        explanation: |
+          Marking a noun as a statement.
+        examples:
+          - korean: 학생이에요.
+            meaning: I am a student.
+            cloze: 이에요
+    readings:
+      - slug: market-day
+        title: Market Day
+        paragraphs:
+          - korean: 사과와 계란을 삽니다.
+        dependencies:
+          items:
+            - food/계란
+    """
+
+    write_packs(dir, %{"food.yml" => updated_pack})
+    assert {:ok, _} = Importer.import_dir(dir)
+
+    item_deps = Repo.all(from d in ReadingItemDependency, where: d.reading_id == ^reading.id)
+    assert Enum.map(item_deps, & &1.item_id) == [egg.id]
+    refute apple.id in Enum.map(item_deps, & &1.item_id)
+
+    assert Repo.all(from d in ReadingGrammarDependency, where: d.reading_id == ^reading.id) == []
+  end
+
+  @tag :tmp_dir
+  test "removes dependency rows when a reading leaves the packs", %{tmp_dir: dir} do
+    write_packs(dir, %{"food.yml" => @dependency_pack})
+    assert {:ok, _} = Importer.import_dir(dir)
+
+    reading = Repo.get_by!(Reading, slug: "market-day")
+    assert Repo.all(from d in ReadingItemDependency, where: d.reading_id == ^reading.id) != []
+
+    # The same deck without the reading: the reading is retired, not deleted.
+    pack_without_reading = """
+    deck:
+      slug: food
+      title: Food
+      kind: vocab
+      position: 1
+    defaults:
+      kind: word
+    items:
+      - korean: 사과
+        meaning: apple
+      - korean: 계란
+        meaning: egg
+    grammar:
+      - slug: ieyo
+        title: 이에요 / 예요
+        pattern: N + 이에요/예요
+        explanation: |
+          Marking a noun as a statement.
+        examples:
+          - korean: 학생이에요.
+            meaning: I am a student.
+            cloze: 이에요
+    """
+
+    write_packs(dir, %{"food.yml" => pack_without_reading})
+    assert {:ok, stats} = Importer.import_dir(dir)
+    assert stats.readings == %{created: 0, updated: 0, unchanged: 0, retired: 1}
+
+    retired = Repo.get_by!(Reading, slug: "market-day")
+    assert retired.retired
+
+    assert Repo.all(from d in ReadingItemDependency, where: d.reading_id == ^reading.id) == []
+
+    assert Repo.all(from d in ReadingGrammarDependency, where: d.reading_id == ^reading.id) ==
+             []
+  end
+
+  @tag :tmp_dir
+  test "rejects a reading dependency that names no item in any pack", %{tmp_dir: dir} do
+    pack = """
+    deck:
+      slug: food
+      title: Food
+      kind: vocab
+    defaults:
+      kind: word
+    items:
+      - korean: 사과
+        meaning: apple
+    readings:
+      - slug: market-day
+        title: Market Day
+        paragraphs:
+          - korean: 사과를 먹어요.
+        dependencies:
+          items:
+            - 없는_단어
+    """
+
+    write_packs(dir, %{"food.yml" => pack})
+    assert {:error, errors} = Importer.import_dir(dir)
+
+    assert ~s[food.yml: reading 1 (market-day): dependency item "없는_단어" is not an item in any pack] in errors
+  end
+
+  @tag :tmp_dir
+  test "rejects a reading dependency that names no grammar point in any pack", %{
+    tmp_dir: dir
+  } do
+    pack = """
+    deck:
+      slug: food
+      title: Food
+      kind: vocab
+    defaults:
+      kind: word
+    items:
+      - korean: 사과
+        meaning: apple
+    readings:
+      - slug: market-day
+        title: Market Day
+        paragraphs:
+          - korean: 사과를 먹어요.
+        dependencies:
+          grammar_points:
+            - nonexistent-point
+    """
+
+    write_packs(dir, %{"food.yml" => pack})
+    assert {:error, errors} = Importer.import_dir(dir)
+
+    assert ~s[food.yml: reading 1 (market-day): dependency grammar point "nonexistent-point" is not a grammar point in any pack] in errors
+  end
+
+  @tag :tmp_dir
+  test "rejects reading dependencies of the wrong shape", %{tmp_dir: dir} do
+    not_a_map = """
+    deck:
+      slug: food
+      title: Food
+      kind: vocab
+    defaults:
+      kind: word
+    items:
+      - korean: 사과
+        meaning: apple
+    readings:
+      - slug: market-day
+        title: Market Day
+        paragraphs:
+          - korean: 사과를 먹어요.
+        dependencies:
+          - 사과
+    """
+
+    write_packs(dir, %{"food.yml" => not_a_map})
+    assert {:error, errors} = Importer.import_dir(dir)
+    assert "food.yml: reading 1 (market-day): dependencies must be a map" in errors
+
+    items_not_a_list = """
+    deck:
+      slug: food
+      title: Food
+      kind: vocab
+    defaults:
+      kind: word
+    items:
+      - korean: 사과
+        meaning: apple
+    readings:
+      - slug: market-day
+        title: Market Day
+        paragraphs:
+          - korean: 사과를 먹어요.
+        dependencies:
+          items: 사과
+    """
+
+    write_packs(dir, %{"food.yml" => items_not_a_list})
+    assert {:error, errors} = Importer.import_dir(dir)
+
+    assert "food.yml: reading 1 (market-day): dependencies items must be a list of text" in errors
+
+    non_text_entry = """
+    deck:
+      slug: food
+      title: Food
+      kind: vocab
+    defaults:
+      kind: word
+    items:
+      - korean: 사과
+        meaning: apple
+    readings:
+      - slug: market-day
+        title: Market Day
+        paragraphs:
+          - korean: 사과를 먹어요.
+        dependencies:
+          items:
+            - 사과
+            - 42
+    """
+
+    write_packs(dir, %{"food.yml" => non_text_entry})
+    assert {:error, errors} = Importer.import_dir(dir)
+
+    assert "food.yml: reading 1 (market-day): dependencies items must be a list of text" in errors
+  end
+
+  @tag :tmp_dir
+  test "rejects unknown keys in reading dependencies", %{tmp_dir: dir} do
+    pack = """
+    deck:
+      slug: food
+      title: Food
+      kind: vocab
+    defaults:
+      kind: word
+    items:
+      - korean: 사과
+        meaning: apple
+    readings:
+      - slug: market-day
+        title: Market Day
+        paragraphs:
+          - korean: 사과를 먹어요.
+        dependencies:
+          items:
+            - 사과
+          words:
+            - 물
+    """
+
+    write_packs(dir, %{"food.yml" => pack})
+    assert {:error, errors} = Importer.import_dir(dir)
+    assert "food.yml: reading 1 (market-day): unknown keys words" in errors
+  end
+
+  @tag :tmp_dir
+  test "resolves a dependency on an item of another deck by its full source key", %{
+    tmp_dir: dir
+  } do
+    other_pack = """
+    deck:
+      slug: drinks
+      title: Drinks
+      kind: vocab
+    defaults:
+      kind: word
+    items:
+      - korean: 커피
+        meaning: coffee
+    """
+
+    pack = """
+    deck:
+      slug: food
+      title: Food
+      kind: vocab
+    defaults:
+      kind: word
+    items:
+      - korean: 사과
+        meaning: apple
+    readings:
+      - slug: market-day
+        title: Market Day
+        paragraphs:
+          - korean: 사과를 먹어요.
+        dependencies:
+          items:
+            - drinks/커피
+    """
+
+    write_packs(dir, %{"food.yml" => pack, "drinks.yml" => other_pack})
+    assert {:ok, _} = Importer.import_dir(dir)
+
+    reading = Repo.get_by!(Reading, slug: "market-day")
+    coffee = Repo.get_by!(Item, source_key: "drinks/커피")
+
+    item_ids =
+      Repo.all(from d in ReadingItemDependency, where: d.reading_id == ^reading.id)
+      |> Enum.map(& &1.item_id)
+
+    assert item_ids == [coffee.id]
   end
 end

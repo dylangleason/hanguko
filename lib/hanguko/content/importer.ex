@@ -72,6 +72,25 @@ defmodule Hanguko.Content.Importer do
               translation: Today I go to the market.   # optional (also accepts `english:`)
             - 집에서 맛있는 음식을 요리합니다.            # shorthand string for korean-only paragraphs
 
+  A reading may declare what must be learned before it unlocks, as
+  `dependencies:`:
+
+          dependencies:
+            items:                # vocabulary items, by key
+              - 사과               # a bare key names an item of this deck
+              - food/계란          # a slashed reference is the item's full source key,
+                                  # so it can name an item of any deck
+            grammar_points:       # grammar point slugs, from any pack
+              - ieyo
+
+  Every declared dependency must resolve against the packs being imported —
+  a reference that names nothing is rejected at import time, not left to lock
+  the reading forever at runtime. Resolved dependencies are stored as junction
+  rows (`reading_item_dependencies`, `reading_grammar_dependencies`) whose
+  foreign keys restrict, so curriculum a reading depends on can't be deleted
+  out from under it. Re-importing syncs the rows to what the packs declare,
+  and the rows of a reading that leaves the packs are removed with it.
+
   An item's identity is `"<deck slug>/<key>"`, where `key` defaults to its
   Korean text. Its position is its order in the file, examples last.
 

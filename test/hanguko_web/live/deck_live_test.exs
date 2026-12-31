@@ -3,9 +3,10 @@ defmodule HangukoWeb.DeckLiveTest do
 
   import Hanguko.AudioFixtures
   import Hanguko.ContentFixtures
+  import Hanguko.SRSFixtures
 
   alias Hanguko.Audio.Storage.Local
-  alias Hanguko.{Progress, SRS}
+  alias Hanguko.{Content, Progress, SRS}
 
   @now ~U[2026-09-15 03:00:00Z]
 
@@ -170,6 +171,86 @@ defmodule HangukoWeb.DeckLiveTest do
 
       {:ok, deck_view_after, _html} = live(conn, ~p"/decks/#{food.slug}")
       assert has_element?(deck_view_after, "#reading-complete-badge-#{reading.id}")
+    end
+
+    test "groups readings into ready, completed, and locked sections", %{
+      conn: conn,
+      food: food,
+      apple: apple
+    } do
+      %{conn: conn, scope: scope} = register_and_log_in_user(%{conn: conn})
+
+      ready = reading_fixture(food, slug: "ready-reading", title: "Ready Reading")
+
+      locked = reading_fixture(food, slug: "locked-reading", title: "Locked Reading")
+      reading_item_dependency_fixture(locked, apple)
+
+      completed = reading_fixture(food, slug: "done-reading", title: "Done Reading")
+      reading_completion_fixture(scope.user, completed, completed_at: @now)
+
+      {:ok, view, _html} = live(conn, ~p"/decks/#{food.slug}")
+
+      assert has_element?(view, "#readings-ready", "Ready Reading")
+      assert has_element?(view, "#readings-completed", "Done Reading")
+      assert has_element?(view, "#readings-locked", "Locked Reading")
+
+      # The ready and completed readings can be opened; the locked one can't.
+      assert has_element?(view, "#read-reading-#{ready.slug}")
+      assert has_element?(view, "#read-reading-#{completed.slug}")
+      refute has_element?(view, "#read-reading-#{locked.slug}")
+
+      # The locked reading summarizes what still needs learning.
+      assert has_element?(view, "#reading-dependencies-#{locked.id}", "사과")
+    end
+
+    test "a locked reading becomes ready once its dependencies are learned", %{
+      conn: conn,
+      food: food,
+      apple: apple
+    } do
+      %{conn: conn, scope: scope} = register_and_log_in_user(%{conn: conn})
+
+      reading = reading_fixture(food, slug: "gated-reading", title: "Gated Reading")
+      reading_item_dependency_fixture(reading, apple)
+
+      {:ok, view, _html} = live(conn, ~p"/decks/#{food.slug}")
+      assert has_element?(view, "#readings-locked", "Gated Reading")
+
+      card_fixture(scope.user, apple, state: :review)
+
+      {:ok, view_after, _html} = live(conn, ~p"/decks/#{food.slug}")
+      assert has_element?(view_after, "#readings-ready", "Gated Reading")
+      refute has_element?(view_after, "#readings-locked", "Gated Reading")
+    end
+
+    test "a locked reading becomes ready once its grammar point is learned", %{
+      conn: conn,
+      food: food
+    } do
+      %{conn: conn, scope: scope} = register_and_log_in_user(%{conn: conn})
+
+      point = grammar_point_fixture()
+      reading = reading_fixture(food, slug: "gated-grammar", title: "Gated Grammar Reading")
+      reading_grammar_dependency_fixture(reading, point)
+
+      {:ok, view, _html} = live(conn, ~p"/decks/#{food.slug}")
+      assert has_element?(view, "#readings-locked", "Gated Grammar Reading")
+
+      Content.mark_grammar_learned(scope, point)
+
+      {:ok, view_after, _html} = live(conn, ~p"/decks/#{food.slug}")
+      assert has_element?(view_after, "#readings-ready", "Gated Grammar Reading")
+      refute has_element?(view_after, "#readings-locked", "Gated Grammar Reading")
+    end
+
+    test "shows locked readings to anonymous visitors as locked", %{conn: conn, food: food} do
+      reading = reading_fixture(food, slug: "gated-reading", title: "Gated Reading")
+      reading_item_dependency_fixture(reading, item_fixture(food, korean: "배"))
+
+      {:ok, view, _html} = live(conn, ~p"/decks/#{food.slug}")
+
+      assert has_element?(view, "#readings-locked", "Gated Reading")
+      refute has_element?(view, "#readings-ready", "Gated Reading")
     end
 
     test "returns 404 for unknown decks", %{conn: conn} do

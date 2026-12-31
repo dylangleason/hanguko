@@ -8,6 +8,13 @@ defmodule Hanguko.Content.Reading do
 
   `paragraphs` is a list of maps, each containing `"korean"` text and an optional
   `"translation"`.
+
+  What a reading requires before it unlocks — vocabulary items and grammar
+  points — is not a column here: the importer stores it as rows in
+  `Hanguko.Content.ReadingItemDependency` and
+  `Hanguko.Content.ReadingGrammarDependency`, synced from the pack's
+  `dependencies:`. Whether those dependencies are met for a learner is
+  `Hanguko.Progress`'s call.
   """
   use Ecto.Schema
   import Ecto.Changeset

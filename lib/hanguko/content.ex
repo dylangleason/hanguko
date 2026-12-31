@@ -1,7 +1,8 @@
 defmodule Hanguko.Content do
   @moduledoc """
-  The global curriculum: decks, their items, grammar points and readings. Content is read-only at
-  runtime; it is maintained as YAML packs in `priv/content` and loaded with
+  The global curriculum: decks, their items, grammar points, readings, and the
+  dependencies readings declare. Content is read-only at runtime; it is
+  maintained as YAML packs in `priv/content` and loaded with
   `mix hanguko.content.import`.
 
   Queries are built in `Hanguko.Content.Queries`.

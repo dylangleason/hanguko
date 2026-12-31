@@ -56,6 +56,53 @@ defmodule HangukoWeb.DashboardLiveTest do
       assert has_element?(view, "#limit-notice-new", "limit of 1 new card")
     end
 
+    test "shows the readings that are ready to read", %{conn: conn, user: user} do
+      deck = deck_fixture()
+      apple = item_fixture(deck, korean: "사과", meaning: "apple")
+
+      ready = reading_fixture(deck, slug: "ready-reading", title: "Ready Reading")
+      reading_item_dependency_fixture(ready, apple)
+      card_fixture(user, apple, state: :review)
+
+      gated = reading_fixture(deck, slug: "gated-reading", title: "Gated Reading")
+      reading_item_dependency_fixture(gated, item_fixture(deck, korean: "배"))
+
+      completed = reading_fixture(deck, slug: "completed-reading", title: "Completed Reading")
+      reading_completion_fixture(user, completed)
+
+      {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+      assert has_element?(view, "#ready-to-read")
+      assert has_element?(view, "#ready-reading-#{ready.id}", "Ready Reading")
+      refute has_element?(view, "#ready-reading-#{gated.id}")
+      refute has_element?(view, "#ready-reading-#{completed.id}")
+    end
+
+    test "a reading joins Ready to Read as its last dependency is learned", %{
+      conn: conn,
+      user: user
+    } do
+      deck = deck_fixture()
+      apple = item_fixture(deck, korean: "사과", meaning: "apple")
+      reading = reading_fixture(deck, slug: "gated-reading", title: "Gated Reading")
+      reading_item_dependency_fixture(reading, apple)
+
+      {:ok, view, _html} = live(conn, ~p"/dashboard")
+      refute has_element?(view, "#ready-reading-#{reading.id}")
+
+      card_fixture(user, apple, state: :review)
+
+      {:ok, view_after, _html} = live(conn, ~p"/dashboard")
+      assert has_element?(view_after, "#ready-reading-#{reading.id}", "Gated Reading")
+    end
+
+    test "explains how readings unlock when none are ready", %{conn: conn} do
+      {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+      assert has_element?(view, "#ready-to-read")
+      assert has_element?(view, "#no-ready-readings")
+    end
+
     test "remembers the browser's time zone", %{conn: conn, user: user} do
       conn = put_connect_params(conn, %{"timezone" => "Asia/Seoul"})
       {:ok, _view, _html} = live(conn, ~p"/dashboard")

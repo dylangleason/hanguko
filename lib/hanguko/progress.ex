@@ -1,8 +1,8 @@
 defmodule Hanguko.Progress do
   @moduledoc """
   A learner's progress over time: study streaks, daily activity, recent
-  totals, retention, the reviews coming due, where their cards stand, and
-  which readings they have completed.
+  totals, retention, the reviews coming due, where their cards stand, which
+  readings they have completed, and which readings they are allowed to study.
 
   The analytics are computed from rows the study loop already writes — mostly
   `review_logs`, which keeps every review along with the card's state before
@@ -10,6 +10,14 @@ defmodule Hanguko.Progress do
   stored in `reading_completions`, one row per learner and reading. They
   record when a reading was finished and do not affect SRS scheduling or the
   study queue; completed readings remain readable.
+
+  A reading is **locked** until every dependency it declares — vocabulary
+  items and grammar points, in the curriculum's junction tables — is in the
+  learner's **Learned State** (see GLOSSARY.md): a card of the item in
+  `review` or `relearning` state, and a `grammar_progress` row for the
+  grammar point. `unmet_reading_dependencies/2` evaluates that per learner,
+  and `ready_to_read/1` lists what is unlocked and not yet completed. A
+  reading with no dependencies is always unlocked.
 
   Days are **study days**: in the learner's time zone, turning over at their
   rollover hour (see `Hanguko.SRS.Day`). A review at 1am counts for the day
@@ -249,4 +257,76 @@ defmodule Hanguko.Progress do
 
   defp reading_id(%Reading{id: reading_id}), do: reading_id
   defp reading_id(reading_id) when is_integer(reading_id), do: reading_id
+
+  ## Reading unlocks
+
+  @doc """
+  For each of `readings`, the dependencies that are not yet in the scope's
+  user's **Learned State**: a map of reading id to
+  `%{unmet?: boolean, items: [%Item{}], grammar_points: [%GrammarPoint{}]}`.
+
+  `unmet?` is true when at least one dependency is missing; the two lists
+  name what is missing. A reading whose dependencies are all met — or that
+  declares none — has `unmet?: false` and two empty lists.
+
+  A vocabulary dependency is met when the user owns a card for the item in
+  `review` or `relearning` state; a grammar dependency is met when a
+  `grammar_progress` row exists for the point.
+
+  An anonymous visitor has learned nothing, so every dependency of theirs is
+  unmet and only dependency-free readings are unlocked for them.
+  """
+  def unmet_reading_dependencies(scope, readings) do
+    user_id = user_id(scope)
+    reading_ids = Enum.map(readings, & &1.id)
+
+    items_by_reading =
+      user_id
+      |> Queries.unmet_item_dependencies(reading_ids)
+      |> Repo.all()
+      |> Enum.group_by(fn {reading_id, _item} -> reading_id end, fn {_reading_id, item} ->
+        item
+      end)
+
+    grammar_by_reading =
+      user_id
+      |> Queries.unmet_grammar_dependencies(reading_ids)
+      |> Repo.all()
+      |> Enum.group_by(fn {reading_id, _point} -> reading_id end, fn {_reading_id, point} ->
+        point
+      end)
+
+    Map.new(readings, fn reading ->
+      items = Map.get(items_by_reading, reading.id, [])
+      grammar_points = Map.get(grammar_by_reading, reading.id, [])
+
+      {reading.id,
+       %{
+         unmet?: items != [] or grammar_points != [],
+         items: items,
+         grammar_points: grammar_points
+       }}
+    end)
+  end
+
+  defp user_id(%Scope{user: user}), do: user.id
+  defp user_id(nil), do: nil
+
+  @doc """
+  The readings the scope's user is ready to read: unlocked — every declared
+  dependency is in their **Learned State** — and not yet completed. In
+  curriculum order, deck by deck, then by the reading's position, with each
+  reading's deck preloaded.
+
+  Completed readings are left out: they stay readable from wherever the
+  learner finished them, but they are no longer *newly* available to read.
+  An anonymous visitor has learned nothing, so only dependency-free readings
+  are offered to them.
+  """
+  def ready_to_read(scope) do
+    scope
+    |> user_id()
+    |> Queries.ready_to_read()
+    |> Repo.all()
+  end
 end

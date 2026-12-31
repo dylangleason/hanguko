@@ -1,12 +1,18 @@
 defmodule HangukoWeb.DashboardLive do
   @moduledoc """
-  The logged-in home page: what's due today, per deck, and a way in.
+  The logged-in home page: what's due today, per deck, the readings that
+  are ready to read, and a way in.
+
+  "Ready to read" lists the readings whose dependencies are all in the
+  learner's Learned State and that they haven't completed yet (see
+  `Hanguko.Progress.ready_to_read/1`); it explains how readings unlock when
+  there are none.
   """
   use HangukoWeb, :live_view
 
   import HangukoWeb.StudyComponents, only: [limit_notice: 1]
 
-  alias Hanguko.SRS
+  alias Hanguko.{Progress, SRS}
 
   @impl true
   def render(assigns) do
@@ -73,6 +79,59 @@ defmodule HangukoWeb.DashboardLive do
           settings={@summary.settings}
           class="mt-4"
         />
+      </section>
+
+      <section id="ready-to-read" class="mt-10">
+        <h2 class="text-lg font-semibold">Ready to read</h2>
+
+        <%= if @ready_readings == [] do %>
+          <p
+            id="no-ready-readings"
+            class="mt-3 rounded-box border border-dashed border-base-300 px-6 py-8 text-center text-sm text-base-content/60"
+          >
+            Nothing ready to read yet. Readings unlock as you learn the vocabulary
+            and grammar they use.
+          </p>
+        <% else %>
+          <ul
+            id="ready-readings"
+            class="mt-3 divide-y divide-base-300 overflow-hidden rounded-box border border-base-300 bg-base-100"
+          >
+            <li
+              :for={reading <- @ready_readings}
+              id={"ready-reading-#{reading.id}"}
+              class="flex items-center gap-4 px-5 py-3.5"
+            >
+              <div class="min-w-0 flex-1">
+                <.link
+                  navigate={~p"/readings/#{reading.slug}"}
+                  class="font-medium hover:text-primary"
+                >
+                  {reading.title}
+                  <.korean :if={reading.title_ko} class="ml-1.5 text-sm text-base-content/50">
+                    ({reading.title_ko})
+                  </.korean>
+                </.link>
+                <p class="text-sm text-base-content/60">
+                  <.link
+                    navigate={~p"/decks/#{reading.deck.slug}"}
+                    class="hover:text-primary hover:underline"
+                  >
+                    {reading.deck.title}
+                  </.link>
+                  · Level {reading.level}
+                </p>
+              </div>
+              <.link
+                navigate={~p"/readings/#{reading.slug}"}
+                id={"read-reading-#{reading.slug}"}
+                class="rounded-field px-3 py-1.5 text-sm font-medium text-primary transition hover:bg-primary/10"
+              >
+                Read
+              </.link>
+            </li>
+          </ul>
+        <% end %>
       </section>
 
       <section id="my-decks" class="mt-10">
@@ -147,7 +206,8 @@ defmodule HangukoWeb.DashboardLive do
     {:ok,
      socket
      |> assign(:page_title, "Today")
-     |> assign(:summary, SRS.summary(scope, DateTime.utc_now(), settings: settings))}
+     |> assign(:summary, SRS.summary(scope, DateTime.utc_now(), settings: settings))
+     |> assign(:ready_readings, Progress.ready_to_read(scope))}
   end
 
   defp today_message(%{decks: []}), do: "Add a deck to start studying."

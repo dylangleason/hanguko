@@ -151,7 +151,8 @@ defmodule Hanguko.Content.Importer.PlannerTest do
               "level" => 1,
               "position" => 1,
               "retired" => false
-            }
+            },
+            dependencies: %{items: [], grammar_points: []}
           },
           %{
             label: "readings.yml: reading 2",
@@ -163,7 +164,8 @@ defmodule Hanguko.Content.Importer.PlannerTest do
               "level" => 1,
               "position" => 2,
               "retired" => false
-            }
+            },
+            dependencies: %{items: [], grammar_points: []}
           }
         ]
       }
