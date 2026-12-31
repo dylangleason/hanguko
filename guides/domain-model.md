@@ -1,6 +1,6 @@
 # Domain model
 
-Twelve tables in two halves — the curriculum, loaded from `priv/content`, and
+Thirteen tables in two halves — the curriculum, loaded from `priv/content`, and
 the per-user progress built on top of it — plus `audio_clips`, which belongs to
 neither. All primary keys are `bigserial`, and all timestamps are
 `utc_datetime` (second precision).
@@ -10,6 +10,7 @@ erDiagram
   users ||--o| study_settings : "configures"
   users ||--o{ deck_enrollments : "studies"
   users ||--o{ grammar_progress : "has learned"
+  users ||--o{ reading_completions : "completes"
   users ||--o{ cards : "owns"
   users ||--o{ review_logs : "rates"
   users ||--o{ users_tokens : "authenticates"
@@ -19,6 +20,7 @@ erDiagram
   decks ||--o{ deck_enrollments : "chosen by"
   grammar_points ||--o{ items : "demonstrated by"
   grammar_points ||--o{ grammar_progress : "marked learned"
+  readings ||--o{ reading_completions : "completed by"
   items ||--o{ cards : "generates"
   cards ||--o{ review_logs : "logs"
   users |o--o{ audio_clips : "asked for"
@@ -113,6 +115,13 @@ resume if they enrol again.
 `(user_id, grammar_point_id, learned_at)`, unique on the pair. Marking a
 lesson learned unlocks its sentences; un-marking takes them back out of the
 queue without touching their history.
+
+### `reading_completions`
+
+`(user_id, reading_id, completed_at)`, unique on the pair. Marking a reading
+complete records when the learner finished it; removing the completion deletes
+the row. Completion is independent of SRS scheduling and the study queue, and
+completed readings remain readable.
 
 ### `study_settings`
 
@@ -217,6 +226,9 @@ at a different clip with nothing to keep in sync.
   absence of rows, not from a status column.
 * **An item is studied at most once a day.** The queue buries the sibling
   templates of anything already seen.
+* **A reading completion is not SRS scheduling.** It is one row per learner and
+  reading, with no interval or queue state; completing a reading creates no
+  cards or review logs and leaves the reading readable.
 * **Example sentences depend on grammar progress** every time the queue is
   built, not only when the card is created.
 * **A study day is per user**, from `timezone` and `day_rollover_hour`, so

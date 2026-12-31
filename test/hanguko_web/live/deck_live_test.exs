@@ -5,7 +5,9 @@ defmodule HangukoWeb.DeckLiveTest do
   import Hanguko.ContentFixtures
 
   alias Hanguko.Audio.Storage.Local
-  alias Hanguko.SRS
+  alias Hanguko.{Progress, SRS}
+
+  @now ~U[2026-09-15 03:00:00Z]
 
   setup do
     food = deck_fixture(kind: :vocab, slug: "food", title: "Food", title_ko: "음식")
@@ -124,6 +126,50 @@ defmodule HangukoWeb.DeckLiveTest do
       |> render_click()
 
       assert_redirect(view, ~p"/readings/#{reading.slug}")
+    end
+
+    test "shows a completion badge only for completed readings", %{conn: conn, food: food} do
+      completed = reading_fixture(food, slug: "completed-reading", title: "Completed Reading")
+
+      uncompleted =
+        reading_fixture(food, slug: "uncompleted-reading", title: "Uncompleted Reading")
+
+      %{conn: conn, scope: scope} = register_and_log_in_user(%{conn: conn})
+
+      reading_completion_fixture(scope.user, completed, completed_at: @now)
+
+      {:ok, view, _html} = live(conn, ~p"/decks/#{food.slug}")
+
+      assert has_element?(view, "#reading-complete-badge-#{completed.id}")
+      refute has_element?(view, "#reading-complete-badge-#{uncompleted.id}")
+    end
+
+    test "shows no completion badges to anonymous visitors", %{conn: conn, food: food} do
+      reading = reading_fixture(food, slug: "completed-reading", title: "Completed Reading")
+      %{scope: scope} = register_and_log_in_user(%{conn: conn})
+      reading_completion_fixture(scope.user, reading, completed_at: @now)
+
+      {:ok, view, _html} = live(conn, ~p"/decks/#{food.slug}")
+
+      refute has_element?(view, "#reading-complete-badge-#{reading.id}")
+    end
+
+    test "shows a completion badge after the reading is marked complete", %{
+      conn: conn,
+      food: food
+    } do
+      reading = reading_fixture(food, slug: "food-culture", title: "Eating in Korea")
+      %{conn: conn, scope: scope} = register_and_log_in_user(%{conn: conn})
+
+      {:ok, deck_view, _html} = live(conn, ~p"/decks/#{food.slug}")
+      refute has_element?(deck_view, "#reading-complete-badge-#{reading.id}")
+
+      {:ok, reading_view, _html} = live(conn, ~p"/readings/#{reading.slug}")
+      reading_view |> element("#mark-reading-complete") |> render_click()
+      assert Progress.reading_completed?(scope, reading)
+
+      {:ok, deck_view_after, _html} = live(conn, ~p"/decks/#{food.slug}")
+      assert has_element?(deck_view_after, "#reading-complete-badge-#{reading.id}")
     end
 
     test "returns 404 for unknown decks", %{conn: conn} do

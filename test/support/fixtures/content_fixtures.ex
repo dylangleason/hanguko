@@ -1,10 +1,12 @@
 defmodule Hanguko.ContentFixtures do
   @moduledoc """
-  Test helpers for creating decks, items, and readings directly, without YAML packs.
+  Test helpers for creating decks, items, readings, and reading completions
+  directly, without YAML packs.
   """
 
   alias Hanguko.Repo
   alias Hanguko.Content.{Deck, GrammarPoint, Item, Reading}
+  alias Hanguko.Progress.ReadingCompletion
 
   def deck_fixture(attrs \\ %{}) do
     n = System.unique_integer([:positive])
@@ -88,6 +90,18 @@ defmodule Hanguko.ContentFixtures do
 
     %Reading{deck_id: deck.id}
     |> Reading.import_changeset(attrs)
+    |> Repo.insert!()
+  end
+
+  def reading_completion_fixture(
+        %Hanguko.Accounts.User{} = user,
+        %Reading{} = reading,
+        attrs \\ %{}
+      ) do
+    attrs = Enum.into(attrs, %{completed_at: DateTime.utc_now(:second)})
+
+    %ReadingCompletion{user_id: user.id, reading_id: reading.id}
+    |> ReadingCompletion.changeset(attrs)
     |> Repo.insert!()
   end
 end

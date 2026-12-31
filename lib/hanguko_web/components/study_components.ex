@@ -555,4 +555,62 @@ defmodule HangukoWeb.StudyComponents do
   defp remembered_percent(%{reviewed: reviewed, ratings: ratings}) do
     round((reviewed - ratings[1]) / reviewed * 100)
   end
+
+  @doc """
+  A control to mark a reading as complete, or to remove the completion once it
+  is marked.
+
+  The button shows "Mark complete" when `completed` is false and "Completed"
+  when true. The LiveView handles the `mark_reading_complete` and
+  `unmark_reading_complete` events; anonymous visitors using the control are
+  redirected to log in by the LiveView.
+  """
+  attr :id, :string, required: true
+  attr :reading, :map, required: true, doc: "the reading to mark complete"
+  attr :completed, :boolean, required: true, doc: "whether the reading is already completed"
+  attr :class, :string, default: nil
+
+  def reading_complete_control(assigns) do
+    ~H"""
+    <div id={@id} class={[@class, "mt-2"]}>
+      <button
+        type="button"
+        id={if(@completed, do: "unmark-reading-complete", else: "mark-reading-complete")}
+        phx-click={if(@completed, do: "unmark_reading_complete", else: "mark_reading_complete")}
+        class={[
+          "inline-flex items-center gap-2 rounded-field px-3 py-1.5 text-sm font-semibold text-success transition",
+          if(@completed,
+            do: "bg-success/10 hover:bg-success/20",
+            else: "border border-success bg-success/5 hover:bg-success/10"
+          )
+        ]}
+      >
+        <.icon name="hero-check-circle" class="size-4" />
+        {if(@completed, do: "Completed", else: "Mark complete")}
+      </button>
+    </div>
+    """
+  end
+
+  @doc """
+  A small checkmark badge shown next to a completed reading.
+
+  Renders only when `completed` is true.
+  """
+  attr :reading, :map, required: true, doc: "the reading that may be completed"
+  attr :completed, :boolean, required: true, doc: "whether the reading is completed"
+  attr :class, :string, default: nil
+
+  def reading_complete_badge(assigns) do
+    ~H"""
+    <span
+      :if={@completed}
+      id={"reading-complete-badge-#{@reading.id}"}
+      class={@class}
+      aria-label="Completed"
+    >
+      <.icon name="hero-check-circle" class="size-4 text-success" />
+    </span>
+    """
+  end
 end
