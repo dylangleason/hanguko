@@ -1,15 +1,17 @@
 defmodule Hanguko.Progress.Queries do
   @moduledoc """
-  The aggregate queries behind `Hanguko.Progress`, built on
-  `Hanguko.SRS.Queries`.
+  The queries behind `Hanguko.Progress`: aggregate history built on
+  `Hanguko.SRS.Queries`, plus reading completions.
 
   Days are study days, grouped in the database with
   `Hanguko.SRS.Day.study_day/3`. `day` is a `{timezone, rollover_hour}`
-  tuple.
+  tuple. Queries name their bindings (`:reading_completion`) so narrowing
+  functions can chain onto any query that has the binding they need.
   """
   import Ecto.Query, warn: false
   import Hanguko.SRS.Day, only: [study_day: 3]
 
+  alias Hanguko.Progress.ReadingCompletion
   alias Hanguko.SRS.Queries, as: SRSQueries
 
   @doc """
@@ -85,5 +87,27 @@ defmodule Hanguko.Progress.Queries do
         suspended: filter(count(c.id), c.suspended),
         total: count(c.id)
       }
+  end
+
+  ## Reading Completions
+
+  @doc """
+  Returns a query for `user_id`'s completion of the reading with `reading_id`,
+  if any.
+  """
+  def reading_completion(user_id, reading_id) do
+    from rc in ReadingCompletion,
+      as: :reading_completion,
+      where: rc.user_id == ^user_id and rc.reading_id == ^reading_id
+  end
+
+  @doc """
+  Returns a query selecting the reading IDs of `user_id`'s completed readings.
+  """
+  def completed_reading_ids(user_id) do
+    from rc in ReadingCompletion,
+      as: :reading_completion,
+      where: rc.user_id == ^user_id,
+      select: rc.reading_id
   end
 end

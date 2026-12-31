@@ -1,11 +1,15 @@
 defmodule Hanguko.Progress do
   @moduledoc """
   A learner's progress over time: study streaks, daily activity, recent
-  totals, retention, the reviews coming due, and where their cards stand.
+  totals, retention, the reviews coming due, where their cards stand, and
+  which readings they have completed.
 
-  Nothing here is stored. It is all computed from rows the study loop
-  already writes — mostly `review_logs`, which keeps every review along
-  with the card's state before and after it.
+  The analytics are computed from rows the study loop already writes — mostly
+  `review_logs`, which keeps every review along with the card's state before
+  and after it — rather than stored separately. Reading completions are
+  stored in `reading_completions`, one row per learner and reading. They
+  record when a reading was finished and do not affect SRS scheduling or the
+  study queue; completed readings remain readable.
 
   Days are **study days**: in the learner's time zone, turning over at their
   rollover hour (see `Hanguko.SRS.Day`). A review at 1am counts for the day
@@ -14,7 +18,8 @@ defmodule Hanguko.Progress do
   The queries themselves are in `Hanguko.Progress.Queries`.
   """
   alias Hanguko.Accounts.Scope
-  alias Hanguko.Progress.Queries
+  alias Hanguko.Content.Reading
+  alias Hanguko.Progress.{Queries, ReadingCompletion}
   alias Hanguko.Repo
   alias Hanguko.SRS
   alias Hanguko.SRS.{Day, Settings}
@@ -165,4 +170,83 @@ defmodule Hanguko.Progress do
   defp card_counts(user_id) do
     user_id |> Queries.card_counts(@mature_stability_days) |> Repo.one()
   end
+
+  ## Reading Completions
+
+  @doc """
+  Marks a reading as completed for the scope's user at `now`.
+
+  `reading` is a `%Hanguko.Content.Reading{}` or its id. `now` is when the
+  reading was completed and defaults to the current time.
+
+  Returns `{:ok, reading_completion}` on success, `{:error, changeset}` on
+  validation or database errors, or `{:error, :unauthenticated}` for a `nil`
+  scope.
+  """
+  def mark_reading_complete(scope, reading, now \\ DateTime.utc_now(:second))
+
+  def mark_reading_complete(nil, _reading, _now), do: {:error, :unauthenticated}
+
+  def mark_reading_complete(%Scope{user: user}, reading, now) do
+    %ReadingCompletion{user_id: user.id, reading_id: reading_id(reading)}
+    |> ReadingCompletion.changeset(%{completed_at: now})
+    |> Repo.insert()
+  end
+
+  @doc """
+  Returns the reading completion record for the scope's user and `reading`,
+  or `nil` if not completed or the scope is `nil`.
+
+  `reading` is a `%Hanguko.Content.Reading{}` or its id.
+  """
+  def get_reading_completion(nil, _reading), do: nil
+
+  def get_reading_completion(%Scope{user: user}, reading) do
+    user.id
+    |> Queries.reading_completion(reading_id(reading))
+    |> Repo.one()
+  end
+
+  @doc """
+  Returns `true` if the scope's user has completed `reading`, or `false` for
+  an anonymous visitor or an uncompleted reading.
+
+  `reading` is a `%Hanguko.Content.Reading{}` or its id.
+  """
+  def reading_completed?(nil, _reading), do: false
+
+  def reading_completed?(%Scope{user: user}, reading) do
+    user.id
+    |> Queries.reading_completion(reading_id(reading))
+    |> Repo.exists?()
+  end
+
+  @doc """
+  Returns a list of reading IDs that the scope's user has completed. Anonymous
+  visitors have completed nothing.
+  """
+  def list_completed_reading_ids(nil), do: []
+
+  def list_completed_reading_ids(%Scope{user: user}) do
+    user.id
+    |> Queries.completed_reading_ids()
+    |> Repo.all()
+  end
+
+  @doc """
+  Removes a reading completion record for `reading`, which is a
+  `%Hanguko.Content.Reading{}` or its id.
+
+  Returns `{:ok, count}` where `count` is the number of deleted rows (0 or 1),
+  or `{:error, :unauthenticated}` for a `nil` scope.
+  """
+  def unmark_reading_complete(nil, _reading), do: {:error, :unauthenticated}
+
+  def unmark_reading_complete(%Scope{user: user}, reading) do
+    {count, _} = Repo.delete_all(Queries.reading_completion(user.id, reading_id(reading)))
+    {:ok, count}
+  end
+
+  defp reading_id(%Reading{id: reading_id}), do: reading_id
+  defp reading_id(reading_id) when is_integer(reading_id), do: reading_id
 end

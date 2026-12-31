@@ -2,8 +2,9 @@ defmodule HangukoWeb.DeckLive.Show do
   use HangukoWeb, :live_view
 
   import HangukoWeb.DeckLive.Components
+  import HangukoWeb.StudyComponents, only: [reading_complete_badge: 1]
 
-  alias Hanguko.{Content, SRS}
+  alias Hanguko.{Content, Progress, SRS}
   alias Hanguko.Content.Item
   alias HangukoWeb.AudioHook
   alias HangukoWeb.Live.PerUserAction
@@ -84,6 +85,11 @@ defmodule HangukoWeb.DeckLive.Show do
               </p>
             </div>
             <div class="flex items-center gap-2">
+              <.reading_complete_badge
+                reading={reading}
+                completed={reading.id in @completed_reading_ids}
+                class="h-6 w-6"
+              />
               <.link
                 navigate={~p"/readings/#{reading.slug}"}
                 id={"read-reading-#{reading.slug}"}
@@ -164,6 +170,7 @@ defmodule HangukoWeb.DeckLive.Show do
   def mount(%{"slug" => slug}, _session, socket) do
     deck = Content.get_deck_by_slug!(slug)
     readings = Content.list_readings_for_deck(deck.id)
+    completed_reading_ids = Progress.list_completed_reading_ids(socket.assigns.current_scope)
 
     {:ok,
      socket
@@ -171,6 +178,7 @@ defmodule HangukoWeb.DeckLive.Show do
      |> assign(:deck, %{deck | items: []})
      |> assign(:item_count, length(deck.items))
      |> assign(:readings, readings)
+     |> assign(:completed_reading_ids, completed_reading_ids)
      |> AudioHook.assign_audio(deck.items)
      |> assign(:enrolled, SRS.enrolled?(socket.assigns.current_scope, deck))
      |> stream(:items, deck.items)}

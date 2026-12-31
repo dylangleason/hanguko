@@ -4,6 +4,8 @@ defmodule HangukoWeb.ReadingLiveTest do
   import Phoenix.LiveViewTest
   import Hanguko.ContentFixtures
 
+  alias Hanguko.Progress
+
   setup do
     deck = deck_fixture(title: "Food Deck", slug: "food-deck")
 
@@ -261,6 +263,78 @@ defmodule HangukoWeb.ReadingLiveTest do
 
       refute has_element?(view, "#translation-0")
       assert has_element?(view, "#translation-1", "Second sentence.")
+    end
+  end
+
+  describe "completion" do
+    test "authenticated user marks and unmarks a reading", %{conn: conn, reading: reading} do
+      %{conn: conn, scope: scope} = register_and_log_in_user(%{conn: conn})
+
+      {:ok, view, _html} = live(conn, ~p"/readings/#{reading.slug}")
+
+      assert has_element?(view, "#reading-complete-control")
+      assert has_element?(view, "#mark-reading-complete", "Mark complete")
+      refute has_element?(view, "#unmark-reading-complete")
+
+      view |> element("#mark-reading-complete") |> render_click()
+
+      assert has_element?(view, "#unmark-reading-complete", "Completed")
+      assert Progress.reading_completed?(scope, reading)
+
+      {:ok, reloaded_view, _html} = live(conn, ~p"/readings/#{reading.slug}")
+      assert has_element?(reloaded_view, "#unmark-reading-complete", "Completed")
+
+      reloaded_view |> element("#unmark-reading-complete") |> render_click()
+
+      assert has_element?(reloaded_view, "#mark-reading-complete", "Mark complete")
+      refute Progress.reading_completed?(scope, reading)
+
+      {:ok, view_after_unmark, _html} = live(conn, ~p"/readings/#{reading.slug}")
+      assert has_element?(view_after_unmark, "#mark-reading-complete", "Mark complete")
+    end
+
+    test "asks anonymous visitors to log in before marking a reading complete", %{
+      conn: conn,
+      reading: reading
+    } do
+      {:ok, view, _html} = live(conn, ~p"/readings/#{reading.slug}")
+
+      assert has_element?(view, "#reading-complete-control")
+      assert has_element?(view, "#mark-reading-complete", "Mark complete")
+
+      assert {:error, {:live_redirect, %{to: "/users/log-in"}}} =
+               view |> element("#mark-reading-complete") |> render_click()
+    end
+
+    test "an anonymous unmark asks for a log in too", %{conn: conn, reading: reading} do
+      {:ok, view, _html} = live(conn, ~p"/readings/#{reading.slug}")
+
+      assert {:error, {:live_redirect, %{to: "/users/log-in"}}} =
+               render_click(view, "unmark_reading_complete", %{})
+    end
+
+    test "completed reading remains readable with working translations", %{
+      conn: conn,
+      reading: reading
+    } do
+      %{conn: conn} = register_and_log_in_user(%{conn: conn})
+      {:ok, view, _html} = live(conn, ~p"/readings/#{reading.slug}")
+
+      view |> element("#mark-reading-complete") |> render_click()
+      assert has_element?(view, "#unmark-reading-complete")
+
+      assert has_element?(view, "#paragraph-0", "저는 아침 일곱 시에 일어납니다.")
+      assert has_element?(view, "#paragraph-1", "물을 한 잔 마시고 산책을 합니다.")
+
+      view |> element("#toggle-translations") |> render_click()
+
+      assert has_element?(view, "#translation-0", "I wake up at seven in the morning.")
+      assert has_element?(view, "#translation-1", "I drink a glass of water and take a walk.")
+
+      view |> element("#toggle-translations") |> render_click()
+
+      refute has_element?(view, "#translation-0")
+      refute has_element?(view, "#translation-1")
     end
   end
 end

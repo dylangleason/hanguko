@@ -18,10 +18,16 @@ defmodule HangukoWeb.ReadingLive.Show do
 
   Visibility lives in socket assigns (`revealed_indices`), not the URL, so
   toggles never survive a reload or a navigation away and back.
+
+  A mark-complete control records when a learner finished the reading.
+  Anonymous visitors see the control and are sent to the log-in page when
+  they use it.
   """
   use HangukoWeb, :live_view
 
-  alias Hanguko.Content
+  alias Hanguko.{Content, Progress}
+  alias HangukoWeb.Live.PerUserAction
+  import HangukoWeb.StudyComponents, only: [reading_complete_control: 1]
 
   @impl true
   def render(assigns) do
@@ -63,6 +69,11 @@ defmodule HangukoWeb.ReadingLive.Show do
               <.link navigate={~p"/decks/#{@deck.slug}"} class="hover:underline">{@deck.title}</.link>
               · Level {@reading.level} · {length(@reading.paragraphs)} paragraphs
             </p>
+            <.reading_complete_control
+              id="reading-complete-control"
+              reading={@reading}
+              completed={@completed}
+            />
           </div>
         </header>
 
@@ -122,6 +133,7 @@ defmodule HangukoWeb.ReadingLive.Show do
   @impl true
   def mount(%{"slug" => slug}, _session, socket) do
     reading = Content.get_reading_by_slug!(slug)
+    completed = Progress.reading_completed?(socket.assigns.current_scope, reading)
 
     translatable =
       reading.paragraphs
@@ -135,7 +147,8 @@ defmodule HangukoWeb.ReadingLive.Show do
      |> assign(:reading, reading)
      |> assign(:deck, reading.deck)
      |> assign(:translatable_indices, translatable)
-     |> assign(:revealed_indices, MapSet.new())}
+     |> assign(:revealed_indices, MapSet.new())
+     |> assign(:completed, completed)}
   end
 
   @impl true
@@ -169,6 +182,41 @@ defmodule HangukoWeb.ReadingLive.Show do
 
       _ ->
         {:noreply, socket}
+    end
+  end
+
+  def handle_event(event, _params, %{assigns: %{current_scope: nil}} = socket)
+      when event in ~w(mark_reading_complete unmark_reading_complete) do
+    PerUserAction.require_scope(socket)
+  end
+
+  def handle_event("mark_reading_complete", _params, socket) do
+    %{assigns: %{current_scope: scope, reading: reading}} = socket
+
+    case Progress.mark_reading_complete(scope, reading, DateTime.utc_now(:second)) do
+      {:ok, _} ->
+        {:noreply,
+         socket
+         |> assign(:completed, true)
+         |> put_flash(:info, "Reading marked as complete.")}
+
+      {:error, _changeset} ->
+        {:noreply, put_flash(socket, :error, "Could not mark the reading complete.")}
+    end
+  end
+
+  def handle_event("unmark_reading_complete", _params, socket) do
+    %{assigns: %{current_scope: scope, reading: reading}} = socket
+
+    case Progress.unmark_reading_complete(scope, reading) do
+      {:ok, _} ->
+        {:noreply,
+         socket
+         |> assign(:completed, false)
+         |> put_flash(:info, "Reading completion removed.")}
+
+      {:error, _} ->
+        {:noreply, put_flash(socket, :error, "Could not remove the reading completion.")}
     end
   end
 
