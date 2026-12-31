@@ -3,8 +3,9 @@ defmodule HangukoWeb.ReadingLiveTest do
 
   import Phoenix.LiveViewTest
   import Hanguko.ContentFixtures
+  import Hanguko.SRSFixtures
 
-  alias Hanguko.Progress
+  alias Hanguko.{Progress, SRS}
 
   setup do
     deck = deck_fixture(title: "Food Deck", slug: "food-deck")
@@ -116,7 +117,7 @@ defmodule HangukoWeb.ReadingLiveTest do
       # 1. Deck detail page lists available reading
       {:ok, deck_view, _html} = live(conn, ~p"/decks/daily-life")
       assert has_element?(deck_view, "#readings")
-      assert has_element?(deck_view, "#deck-readings", "My Morning")
+      assert has_element?(deck_view, "#deck-ready-readings", "My Morning")
       assert has_element?(deck_view, "#read-reading-my-morning")
 
       # 2. Navigate from deck to reading view
@@ -335,6 +336,92 @@ defmodule HangukoWeb.ReadingLiveTest do
 
       refute has_element?(view, "#translation-0")
       refute has_element?(view, "#translation-1")
+    end
+  end
+
+  describe "locked readings" do
+    setup %{deck: deck} do
+      reading =
+        reading_fixture(deck, slug: "market-day", title: "Market Day", title_ko: "장날")
+
+      item = item_fixture(deck, korean: "사과", meaning: "apple")
+      point = grammar_point_fixture(title: "-고 싶다")
+      reading_item_dependency_fixture(reading, item)
+      reading_grammar_dependency_fixture(reading, point)
+
+      %{deck: deck, reading: reading, item: item, point: point}
+    end
+
+    test "shows what still needs learning instead of the reading", %{
+      conn: conn,
+      reading: reading,
+      item: item,
+      point: point
+    } do
+      {:ok, view, _html} = live(conn, ~p"/readings/#{reading.slug}")
+
+      assert has_element?(view, "#reading-locked")
+      assert has_element?(view, "#reading-title", "Market Day")
+      assert has_element?(view, "#dependency-item-#{item.id}", "사과")
+      assert has_element?(view, "#dependency-grammar-#{point.id}", "-고 싶다")
+      refute has_element?(view, "#reading-content")
+      refute has_element?(view, "#reading-complete-control")
+      refute has_element?(view, "#toggle-translations")
+    end
+
+    test "stays locked until the grammar point is learned too, not just the vocabulary", %{
+      conn: conn,
+      reading: reading,
+      item: item,
+      point: point
+    } do
+      %{conn: conn, scope: scope} = register_and_log_in_user(%{conn: conn})
+      card_fixture(scope.user, item, state: :review)
+
+      {:ok, locked_view, _html} = live(conn, ~p"/readings/#{reading.slug}")
+      assert has_element?(locked_view, "#reading-locked")
+      refute has_element?(locked_view, "#dependency-item-#{item.id}")
+      assert has_element?(locked_view, "#dependency-grammar-#{point.id}")
+
+      Hanguko.Content.mark_grammar_learned(scope, point)
+
+      {:ok, view, _html} = live(conn, ~p"/readings/#{reading.slug}")
+      assert has_element?(view, "#reading-content")
+      refute has_element?(view, "#reading-locked")
+    end
+
+    test "refuses to mark a locked reading complete", %{conn: conn, reading: reading} do
+      %{conn: conn, scope: scope} = register_and_log_in_user(%{conn: conn})
+      {:ok, view, _html} = live(conn, ~p"/readings/#{reading.slug}")
+
+      render_click(view, "mark_reading_complete", %{})
+
+      refute Progress.reading_completed?(scope, reading)
+      assert has_element?(view, "#reading-locked")
+    end
+
+    test "stays readable after completion even if a dependency regresses", %{
+      conn: conn,
+      reading: reading,
+      item: item,
+      point: point
+    } do
+      %{conn: conn, scope: scope} = register_and_log_in_user(%{conn: conn})
+      card = card_fixture(scope.user, item, state: :review)
+      Hanguko.Content.mark_grammar_learned(scope, point)
+
+      {:ok, view, _html} = live(conn, ~p"/readings/#{reading.slug}")
+      view |> element("#mark-reading-complete") |> render_click()
+      assert Progress.reading_completed?(scope, reading)
+
+      # Both dependencies regress: the card goes back to learning and the
+      # grammar point is un-marked.
+      SRS.reset_card(scope, card.id)
+      Hanguko.Content.unmark_grammar_learned(scope, point)
+
+      {:ok, view_after, _html} = live(conn, ~p"/readings/#{reading.slug}")
+      assert has_element?(view_after, "#reading-content")
+      refute has_element?(view_after, "#reading-locked")
     end
   end
 end

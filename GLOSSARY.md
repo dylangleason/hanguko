@@ -13,7 +13,7 @@ A short text excerpt or story designed for reading comprehension, consisting of 
 _Avoid_: Excerpt, passage, story
 
 **Learned State**:
-The progression threshold a user must reach for specific vocabulary or grammar before dependent **Dialogues** and **Readings** are unlocked. For grammar, this is the existence of a `grammar_progress` row; for vocabulary (`cards`), reaching the `review` state.
+The progression threshold a user must reach for specific vocabulary or grammar before dependent **Dialogues** and **Readings** are unlocked. For grammar, this is the existence of a `grammar_progress` row; for vocabulary (`cards`), a card of the item in the `review` or `relearning` state — cards still in the initial `learning` steps have not got there yet.
 
 **Dependency**:
 The explicit vocabulary (`items`) and `grammar_points` that a **Dialogue** or **Reading** requires the user to have in the **Learned State** before it becomes available.

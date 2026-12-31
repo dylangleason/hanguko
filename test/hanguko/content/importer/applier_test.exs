@@ -71,7 +71,14 @@ defmodule Hanguko.Content.Importer.ApplierTest do
         deck: deck_cs,
         items: [],
         grammar: [],
-        readings: [%{label: "reading 1", slug: "first-reading", reading: reading_cs}]
+        readings: [
+          %{
+            label: "reading 1",
+            slug: "first-reading",
+            reading: reading_cs,
+            dependencies: %{items: [], grammar_points: []}
+          }
+        ]
       }
     ]
 

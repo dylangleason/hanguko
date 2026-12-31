@@ -1,92 +1,159 @@
 defmodule Hanguko.Content.Importer.Applier do
   @moduledoc """
   Applies an import plan within a database transaction.
+
+  Content rows are saved first; the reading dependency junction rows are then
+  synced to exactly what the packs declare — inserted where missing, removed
+  where no longer declared — and the junction rows of readings that left the
+  packs are removed with them. Junction rows carry no user data, so unlike
+  content rows they are synced rather than merely added to. The queries over
+  them live in `Hanguko.Content.Queries`, like every other curriculum query.
   """
   alias Ecto.Changeset
   alias Hanguko.Repo
+  alias Hanguko.Content.{ReadingGrammarDependency, ReadingItemDependency}
   alias Hanguko.Content.Queries
   alias Hanguko.Content.Importer.Pack
 
   @empty_stats %{created: 0, updated: 0, unchanged: 0, retired: 0}
 
   @doc """
-  Applies the planned changesets inside a single transaction and marks missing rows as retired.
+  Applies the planned changesets inside a single transaction, syncs the
+  readings' dependency junction rows, and marks missing rows as retired.
 
   Returns `{:ok, %{decks: stats, items: stats, grammar_points: stats, readings: stats}}`.
   """
   def apply_plan(planned) do
     Repo.transact(fn ->
-      empty = %{
-        decks: @empty_stats,
-        items: @empty_stats,
-        grammar_points: @empty_stats,
-        readings: @empty_stats
-      }
-
-      stats =
-        Enum.reduce(planned, empty, fn pack, stats ->
-          {deck_result, deck} = save(pack.deck)
-          stats = bump(stats, :decks, deck_result)
-
-          stats =
-            Enum.reduce(pack.items, stats, fn {_label, cs}, stats ->
-              {item_result, _item} =
-                cs
-                |> Changeset.put_change(:deck_id, deck.id)
-                # An item outside a `grammar:` block belongs to no point,
-                # even if it was one of its examples before.
-                |> Changeset.put_change(:grammar_point_id, nil)
-                |> save()
-
-              bump(stats, :items, item_result)
-            end)
-
-          stats =
-            Enum.reduce(pack.grammar, stats, fn point, stats ->
-              {point_result, saved} = save(Changeset.put_change(point.point, :deck_id, deck.id))
-              stats = bump(stats, :grammar_points, point_result)
-
-              Enum.reduce(point.examples, stats, fn {_label, cs}, stats ->
-                {item_result, _item} =
-                  cs
-                  |> Changeset.put_change(:deck_id, deck.id)
-                  |> Changeset.put_change(:grammar_point_id, saved.id)
-                  |> save()
-
-                bump(stats, :items, item_result)
-              end)
-            end)
-
-          Enum.reduce(pack.readings, stats, fn reading, stats ->
-            {reading_result, _saved} =
-              save(Changeset.put_change(reading.reading, :deck_id, deck.id))
-
-            bump(stats, :readings, reading_result)
-          end)
-        end)
-
-      slugs = Enum.map(planned, & &1.slug)
-      point_slugs = for pack <- planned, point <- pack.grammar, do: point.slug
-
-      reading_slugs = for pack <- planned, reading <- pack.readings, do: reading.slug
-
-      keys = Pack.all_source_keys(planned)
-
-      now = DateTime.utc_now(:second)
-
-      retire = [set: [retired: true, updated_at: now]]
-      {retired_decks, _} = Repo.update_all(Queries.missing_decks(slugs), retire)
-      {retired_items, _} = Repo.update_all(Queries.missing_items(keys), retire)
-      {retired_points, _} = Repo.update_all(Queries.missing_grammar_points(point_slugs), retire)
-      {retired_readings, _} = Repo.update_all(Queries.missing_readings(reading_slugs), retire)
+      {stats, index} = apply_content(planned)
+      retired = retire_missing(planned)
+      apply_reading_dependencies(planned, index)
 
       {:ok,
        stats
-       |> put_in([:decks, :retired], retired_decks)
-       |> put_in([:items, :retired], retired_items)
-       |> put_in([:grammar_points, :retired], retired_points)
-       |> put_in([:readings, :retired], retired_readings)}
+       |> put_in([:decks, :retired], retired.decks)
+       |> put_in([:items, :retired], retired.items)
+       |> put_in([:grammar_points, :retired], retired.points)
+       |> put_in([:readings, :retired], retired.readings)}
     end)
+  end
+
+  # Saves every planned content row, in dependency order: decks, then items
+  # and grammar points, then readings. Returns the per-table stats and an
+  # index of the saved rows' ids, keyed the way packs name them: items by
+  # source key, grammar points and readings by slug.
+  defp apply_content(planned) do
+    empty = %{
+      decks: @empty_stats,
+      items: @empty_stats,
+      grammar_points: @empty_stats,
+      readings: @empty_stats
+    }
+
+    index = %{items: %{}, grammar_points: %{}, readings: %{}}
+
+    Enum.reduce(planned, {empty, index}, fn pack, {stats, index} ->
+      {deck_result, deck} = save(pack.deck)
+      stats = bump(stats, :decks, deck_result)
+
+      {stats, index} =
+        Enum.reduce(pack.items, {stats, index}, fn {_label, cs}, {stats, index} ->
+          {result, item} =
+            cs
+            |> Changeset.put_change(:deck_id, deck.id)
+            # An item outside a `grammar:` block belongs to no point,
+            # even if it was one of its examples before.
+            |> Changeset.put_change(:grammar_point_id, nil)
+            |> save()
+
+          {bump(stats, :items, result), put(index, :items, item.source_key, item.id)}
+        end)
+
+      {stats, index} =
+        Enum.reduce(pack.grammar, {stats, index}, fn point, {stats, index} ->
+          {point_result, saved} = save(Changeset.put_change(point.point, :deck_id, deck.id))
+          stats = bump(stats, :grammar_points, point_result)
+
+          {stats, index} =
+            Enum.reduce(point.examples, {stats, index}, fn {_label, cs}, {stats, index} ->
+              {result, item} =
+                cs
+                |> Changeset.put_change(:deck_id, deck.id)
+                |> Changeset.put_change(:grammar_point_id, saved.id)
+                |> save()
+
+              {bump(stats, :items, result), put(index, :items, item.source_key, item.id)}
+            end)
+
+          {stats, put(index, :grammar_points, saved.slug, saved.id)}
+        end)
+
+      Enum.reduce(pack.readings, {stats, index}, fn reading, {stats, index} ->
+        {reading_result, saved} = save(Changeset.put_change(reading.reading, :deck_id, deck.id))
+
+        {bump(stats, :readings, reading_result), put(index, :readings, saved.slug, saved.id)}
+      end)
+    end)
+  end
+
+  defp retire_missing(planned) do
+    slugs = Enum.map(planned, & &1.slug)
+    point_slugs = for pack <- planned, point <- pack.grammar, do: point.slug
+    reading_slugs = for pack <- planned, reading <- pack.readings, do: reading.slug
+    keys = Pack.all_source_keys(planned)
+
+    now = DateTime.utc_now(:second)
+
+    retire = [set: [retired: true, updated_at: now]]
+    {decks, _} = Repo.update_all(Queries.missing_decks(slugs), retire)
+    {items, _} = Repo.update_all(Queries.missing_items(keys), retire)
+    {points, _} = Repo.update_all(Queries.missing_grammar_points(point_slugs), retire)
+    {readings, _} = Repo.update_all(Queries.missing_readings(reading_slugs), retire)
+
+    %{decks: decks, items: items, points: points, readings: readings}
+  end
+
+  # Syncs each planned reading's junction rows to its declared dependencies,
+  # then removes the rows of readings that left the packs: a retired reading
+  # gates nothing, and its dependencies are declared again if it returns.
+  defp apply_reading_dependencies(planned, index) do
+    for pack <- planned, reading <- pack.readings do
+      reading_id = index.readings[reading.slug]
+      item_ids = Enum.map(reading.dependencies.items, &index.items[&1])
+      point_ids = Enum.map(reading.dependencies.grammar_points, &index.grammar_points[&1])
+
+      sync_item_dependencies!(reading_id, item_ids)
+      sync_grammar_dependencies!(reading_id, point_ids)
+    end
+
+    Repo.delete_all(Queries.retired_reading_item_dependencies())
+    Repo.delete_all(Queries.retired_reading_grammar_dependencies())
+  end
+
+  defp sync_item_dependencies!(reading_id, desired_item_ids) do
+    existing_item_ids = Queries.reading_item_dependency_ids(reading_id) |> Repo.all()
+    stale_item_ids = existing_item_ids -- desired_item_ids
+
+    if stale_item_ids != [] do
+      Repo.delete_all(Queries.stale_reading_item_dependencies(reading_id, stale_item_ids))
+    end
+
+    for item_id <- desired_item_ids -- existing_item_ids do
+      Repo.insert!(%ReadingItemDependency{reading_id: reading_id, item_id: item_id})
+    end
+  end
+
+  defp sync_grammar_dependencies!(reading_id, desired_point_ids) do
+    existing_point_ids = Queries.reading_grammar_dependency_ids(reading_id) |> Repo.all()
+    stale_point_ids = existing_point_ids -- desired_point_ids
+
+    if stale_point_ids != [] do
+      Repo.delete_all(Queries.stale_reading_grammar_dependencies(reading_id, stale_point_ids))
+    end
+
+    for point_id <- desired_point_ids -- existing_point_ids do
+      Repo.insert!(%ReadingGrammarDependency{reading_id: reading_id, grammar_point_id: point_id})
+    end
   end
 
   defp save(%Changeset{data: %{__meta__: %{state: :built}}} = cs),
@@ -98,4 +165,6 @@ defmodule Hanguko.Content.Importer.Applier do
   defp save(cs), do: {:updated, Repo.update!(cs)}
 
   defp bump(stats, table, result), do: update_in(stats, [table, result], &(&1 + 1))
+
+  defp put(index, table, key, value), do: put_in(index, [table, key], value)
 end

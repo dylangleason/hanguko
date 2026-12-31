@@ -8,8 +8,9 @@ defmodule Hanguko.Content.Importer.Validator do
   @deck_keys ~w(slug title title_ko kind level position description)
   @item_keys ~w(key kind korean romanization meaning part_of_speech hint notes tags metadata cloze)
   @grammar_keys ~w(slug title pattern summary level position explanation formation examples)
-  @reading_keys ~w(slug title title_ko level position paragraphs)
+  @reading_keys ~w(slug title title_ko level position paragraphs dependencies)
   @paragraph_keys ~w(korean translation english)
+  @dependency_keys ~w(items grammar_points)
 
   @deck_defaults %{"title_ko" => nil, "description" => nil, "level" => 1, "position" => 0}
   @item_defaults %{
@@ -28,9 +29,10 @@ defmodule Hanguko.Content.Importer.Validator do
   Returns `{:ok, validated_packs}` or `{:error, messages}`.
   """
   def validate(raw_packs) when is_list(raw_packs) do
-    raw_packs
-    |> Enum.map(&validate_pack/1)
-    |> collect_errors()
+    with {:ok, packs} <- raw_packs |> Enum.map(&validate_pack/1) |> collect_errors(),
+         {:ok, resolved} <- resolve_dependencies(packs) do
+      {:ok, resolved}
+    end
   end
 
   defp collect_errors(results) do
@@ -41,6 +43,74 @@ defmodule Hanguko.Content.Importer.Validator do
       [] -> {:ok, Enum.map(results, fn {:ok, pack} -> pack end)}
       errors -> {:error, errors}
     end
+  end
+
+  # Dependencies are resolved against the whole batch of packs, not the
+  # database: a reading may only depend on what the curriculum being imported
+  # declares, so a dependency that names nothing is caught here, at import
+  # time, rather than locking the reading forever at runtime. A bare item key
+  # names an item of the reading's own deck; a reference containing a slash
+  # is already the item's full source key, so it can name an item of any
+  # deck. Grammar points are named by their globally unique slug.
+  defp resolve_dependencies(packs) do
+    item_keys = MapSet.new(Pack.all_source_keys(packs))
+    grammar_slugs = MapSet.new(for pack <- packs, point <- pack.grammar, do: point.slug)
+
+    errors =
+      Enum.flat_map(packs, fn pack ->
+        Enum.flat_map(pack.readings, fn reading ->
+          dependency_errors(reading, pack.slug, item_keys, grammar_slugs)
+        end)
+      end)
+
+    case errors do
+      [] ->
+        {:ok,
+         Enum.map(packs, fn pack ->
+           %{
+             pack
+             | readings:
+                 Enum.map(pack.readings, fn reading ->
+                   Map.put(reading, :dependencies, resolve_reading(reading, pack.slug))
+                 end)
+           }
+         end)}
+
+      errors ->
+        {:error, errors}
+    end
+  end
+
+  defp dependency_errors(reading, deck_slug, item_keys, grammar_slugs) do
+    label = reading.label
+
+    item_errors =
+      for ref <- reading.dependencies.items,
+          qualified = qualify_item_reference(ref, deck_slug),
+          not MapSet.member?(item_keys, qualified) do
+        "#{label}: dependency item #{inspect(ref)} is not an item in any pack"
+      end
+
+    grammar_errors =
+      for slug <- reading.dependencies.grammar_points,
+          not MapSet.member?(grammar_slugs, slug) do
+        "#{label}: dependency grammar point #{inspect(slug)} is not a grammar point in any pack"
+      end
+
+    item_errors ++ grammar_errors
+  end
+
+  defp resolve_reading(reading, deck_slug) do
+    %{items: items, grammar_points: grammar_points} = reading.dependencies
+
+    %{
+      items: items |> Enum.map(&qualify_item_reference(&1, deck_slug)) |> Enum.uniq(),
+      grammar_points: Enum.uniq(grammar_points)
+    }
+  end
+
+  defp qualify_item_reference(ref, deck_slug) do
+    if String.contains?(ref, "/"), do: ref, else: "#{deck_slug}/#{ref}"
   end
 
   @doc """
@@ -285,6 +355,7 @@ defmodule Hanguko.Content.Importer.Validator do
     label = "#{file}: reading #{index} (#{raw["slug"] || "no slug"})"
     raw_paragraphs = raw["paragraphs"] |> List.wrap()
     paragraphs = Enum.map(raw_paragraphs, &normalize_paragraph/1)
+    {dependencies, dependency_errors} = normalize_dependencies(raw["dependencies"], label)
 
     paragraph_errors =
       raw_paragraphs
@@ -300,6 +371,7 @@ defmodule Hanguko.Content.Importer.Validator do
 
     attrs =
       raw
+      |> Map.delete("dependencies")
       |> Map.put("paragraphs", paragraphs)
       |> Map.put("retired", false)
       |> Map.put_new("level", deck_level)
@@ -308,12 +380,14 @@ defmodule Hanguko.Content.Importer.Validator do
     errors =
       unknown_keys(raw, @reading_keys, label) ++
         paragraph_errors ++
+        dependency_errors ++
         if paragraphs == [], do: ["#{label}: needs at least one paragraph"], else: []
 
     %{
       label: label,
       slug: to_string(raw["slug"]),
       attrs: attrs,
+      dependencies: dependencies,
       errors: errors
     }
   end
@@ -323,8 +397,39 @@ defmodule Hanguko.Content.Importer.Validator do
       label: nil,
       slug: nil,
       attrs: nil,
+      dependencies: %{items: [], grammar_points: []},
       errors: ["#{file}: reading #{index} must be a map"]
     }
+  end
+
+  # A reading's `dependencies:` names what must be learned before it
+  # unlocks. Both lists are optional; the shape is checked here, and whether
+  # what they name exists is checked against the whole batch of packs once
+  # every pack has been validated (see `resolve_dependencies/1`).
+  defp normalize_dependencies(nil, _label), do: {%{items: [], grammar_points: []}, []}
+
+  defp normalize_dependencies(dependencies, label) when is_map(dependencies) do
+    errors =
+      unknown_keys(dependencies, @dependency_keys, label) ++
+        dependency_list_errors(dependencies, label)
+
+    normalized = %{
+      items: List.wrap(dependencies["items"]),
+      grammar_points: List.wrap(dependencies["grammar_points"])
+    }
+
+    {normalized, errors}
+  end
+
+  defp normalize_dependencies(_other, label),
+    do: {%{items: [], grammar_points: []}, ["#{label}: dependencies must be a map"]}
+
+  defp dependency_list_errors(dependencies, label) do
+    for key <- @dependency_keys,
+        value = dependencies[key],
+        not is_nil(value) and not (is_list(value) and Enum.all?(value, &clean_text?/1)) do
+      "#{label}: dependencies #{key} must be a list of text"
+    end
   end
 
   defp normalize_paragraph(text) when is_binary(text) do

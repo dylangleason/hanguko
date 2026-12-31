@@ -1,18 +1,34 @@
 defmodule Hanguko.Progress.Queries do
   @moduledoc """
   The queries behind `Hanguko.Progress`: aggregate history built on
-  `Hanguko.SRS.Queries`, plus reading completions.
+  `Hanguko.SRS.Queries`, reading completions, and the unlock state of
+  readings built on their dependency junctions.
 
   Days are study days, grouped in the database with
   `Hanguko.SRS.Day.study_day/3`. `day` is a `{timezone, rollover_hour}`
-  tuple. Queries name their bindings (`:reading_completion`) so narrowing
+  tuple. Queries name their bindings (`:reading_completion`,
+  `:reading_item_dependency`, `:reading_grammar_dependency`) so narrowing
   functions can chain onto any query that has the binding they need.
   """
   import Ecto.Query, warn: false
   import Hanguko.SRS.Day, only: [study_day: 3]
 
+  alias Hanguko.Content.{
+    GrammarProgress,
+    Reading,
+    ReadingGrammarDependency,
+    ReadingItemDependency
+  }
+
+  alias Hanguko.Content.Queries, as: ContentQueries
   alias Hanguko.Progress.ReadingCompletion
+  alias Hanguko.SRS.Card
   alias Hanguko.SRS.Queries, as: SRSQueries
+
+  # The Learned State for vocabulary: a card of the item in `review` or
+  # `relearning`. Cards still in the initial `learning` steps haven't got
+  # there yet. See the Learned State in GLOSSARY.md.
+  @learned_states [:review, :relearning]
 
   @doc """
   `%{date: date, reviews: count, duration_ms: total}` for each study day on
@@ -109,5 +125,123 @@ defmodule Hanguko.Progress.Queries do
       as: :reading_completion,
       where: rc.user_id == ^user_id,
       select: rc.reading_id
+  end
+
+  ## Reading unlocks
+
+  # The Learned State rule lives in these joins and nowhere else: a
+  # dependency is unmet while its item has no card of the user's in
+  # `review` or `relearning` state, or its grammar point has no
+  # `grammar_progress` row. A `nil` user id is an anonymous visitor, who has
+  # learned nothing, so every dependency is unmet and the learned-state
+  # joins drop away.
+  defp unmet_item_dependency_rows(nil) do
+    from d in ReadingItemDependency,
+      as: :reading_item_dependency,
+      join: i in assoc(d, :item),
+      as: :item
+  end
+
+  defp unmet_item_dependency_rows(user_id) do
+    from d in ReadingItemDependency,
+      as: :reading_item_dependency,
+      join: i in assoc(d, :item),
+      as: :item,
+      left_join: c in Card,
+      on: c.item_id == i.id and c.user_id == ^user_id and c.state in ^@learned_states,
+      where: is_nil(c.id)
+  end
+
+  defp unmet_grammar_dependency_rows(nil) do
+    from g in ReadingGrammarDependency,
+      as: :reading_grammar_dependency,
+      join: p in assoc(g, :grammar_point),
+      as: :grammar_point
+  end
+
+  defp unmet_grammar_dependency_rows(user_id) do
+    from g in ReadingGrammarDependency,
+      as: :reading_grammar_dependency,
+      join: p in assoc(g, :grammar_point),
+      as: :grammar_point,
+      left_join: gp in GrammarProgress,
+      on: gp.grammar_point_id == g.grammar_point_id and gp.user_id == ^user_id,
+      where: is_nil(gp.id)
+  end
+
+  @doc """
+  `{reading_id, %Item{}}` pairs for the vocabulary dependencies of the
+  readings with ids in `reading_ids` that `user_id` has not reached the
+  Learned State for: the item has no card of theirs in `review` or
+  `relearning` state.
+
+  A `nil` user id is an anonymous visitor, who has learned nothing, so every
+  dependency is unmet.
+  """
+  def unmet_item_dependencies(user_id, reading_ids) do
+    from [reading_item_dependency: d, item: i] in unmet_item_dependency_rows(user_id),
+      where: d.reading_id in ^reading_ids,
+      select: {d.reading_id, i}
+  end
+
+  @doc """
+  `{reading_id, %GrammarPoint{}}` pairs for the grammar dependencies of the
+  readings with ids in `reading_ids` that `user_id` has not reached the
+  Learned State for: no `grammar_progress` row exists for the point.
+
+  A `nil` user id is an anonymous visitor, who has learned nothing, so every
+  dependency is unmet.
+  """
+  def unmet_grammar_dependencies(user_id, reading_ids) do
+    from [reading_grammar_dependency: g, grammar_point: p] in unmet_grammar_dependency_rows(
+           user_id
+         ),
+         where: g.reading_id in ^reading_ids,
+         select: {g.reading_id, p}
+  end
+
+  @doc """
+  The readings `user_id` is ready to read: active readings in active decks
+  whose dependencies have all reached the Learned State — no unmet item or
+  grammar dependency — and that they have not completed. In curriculum
+  order, deck by deck, then by the reading's own position, with the deck
+  preloaded.
+
+  A `nil` user id is an anonymous visitor: they have completed nothing and
+  have learned nothing, so only dependency-free readings are offered.
+  """
+  def ready_to_read(user_id) do
+    base =
+      from r in Reading,
+        as: :reading,
+        join: d in assoc(r, :deck),
+        as: :deck,
+        where: not r.retired and not d.retired,
+        where: r.id not in subquery(unmet_item_dependency_reading_ids(user_id)),
+        where: r.id not in subquery(unmet_grammar_dependency_reading_ids(user_id)),
+        preload: [:deck]
+
+    base =
+      if user_id do
+        where(base, [reading: r], r.id not in subquery(completed_reading_ids(user_id)))
+      else
+        base
+      end
+
+    base
+    |> ContentQueries.in_curriculum_order()
+    |> order_by([reading: r, deck: d], [r.level, r.position, r.id])
+  end
+
+  # The readings with at least one unmet dependency, as subqueries for
+  # `ready_to_read/1`, over the same joins as the pair queries above.
+  defp unmet_item_dependency_reading_ids(user_id) do
+    from [reading_item_dependency: d] in unmet_item_dependency_rows(user_id),
+      select: d.reading_id
+  end
+
+  defp unmet_grammar_dependency_reading_ids(user_id) do
+    from [reading_grammar_dependency: g] in unmet_grammar_dependency_rows(user_id),
+      select: g.reading_id
   end
 end

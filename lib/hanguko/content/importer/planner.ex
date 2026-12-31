@@ -51,7 +51,11 @@ defmodule Hanguko.Content.Importer.Planner do
             %{
               label: reading.label,
               slug: reading.slug,
-              reading: Reading.import_changeset(existing_reading, reading.attrs)
+              reading: Reading.import_changeset(existing_reading, reading.attrs),
+              # Resolved by the validator against the batch of packs: the
+              # applier turns these references into junction rows after the
+              # content rows they point at exist.
+              dependencies: reading.dependencies
             }
           end
 

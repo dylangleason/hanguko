@@ -10,7 +10,15 @@ defmodule Hanguko.Content.Queries do
   """
   import Ecto.Query, warn: false
 
-  alias Hanguko.Content.{Deck, GrammarPoint, GrammarProgress, Item, Reading}
+  alias Hanguko.Content.{
+    Deck,
+    GrammarPoint,
+    GrammarProgress,
+    Item,
+    Reading,
+    ReadingGrammarDependency,
+    ReadingItemDependency
+  }
 
   ## Decks
 
@@ -195,5 +203,61 @@ defmodule Hanguko.Content.Queries do
   @doc "Active readings whose slug isn't among `slugs`."
   def missing_readings(slugs) do
     from r in Reading, where: r.slug not in ^slugs and not r.retired
+  end
+
+  @doc """
+  Dependency junction rows of readings that have left the packs. The importer
+  removes them with the readings they gated: a retired reading gates nothing,
+  and a reading that returns declares its dependencies again.
+  """
+  def retired_reading_item_dependencies do
+    from d in ReadingItemDependency,
+      join: r in assoc(d, :reading),
+      as: :reading,
+      where: r.retired
+  end
+
+  @doc "As `retired_reading_item_dependencies/0`, for grammar dependencies."
+  def retired_reading_grammar_dependencies do
+    from d in ReadingGrammarDependency,
+      join: r in assoc(d, :reading),
+      as: :reading,
+      where: r.retired
+  end
+
+  @doc """
+  The item ids of a reading's current vocabulary dependency rows, which the
+  importer diffs the pack's declared dependencies against when syncing them.
+  """
+  def reading_item_dependency_ids(reading_id) do
+    from d in ReadingItemDependency,
+      as: :reading_item_dependency,
+      where: d.reading_id == ^reading_id,
+      select: d.item_id
+  end
+
+  @doc """
+  The vocabulary dependency junction rows of `reading_id` naming items among
+  `item_ids` — the rows the importer removes when a pack stops declaring them.
+  """
+  def stale_reading_item_dependencies(reading_id, item_ids) do
+    from d in ReadingItemDependency,
+      as: :reading_item_dependency,
+      where: d.reading_id == ^reading_id and d.item_id in ^item_ids
+  end
+
+  @doc "The grammar point ids of a reading's current grammar dependency rows."
+  def reading_grammar_dependency_ids(reading_id) do
+    from d in ReadingGrammarDependency,
+      as: :reading_grammar_dependency,
+      where: d.reading_id == ^reading_id,
+      select: d.grammar_point_id
+  end
+
+  @doc "As `stale_reading_item_dependencies/2`, for grammar dependencies."
+  def stale_reading_grammar_dependencies(reading_id, grammar_point_ids) do
+    from d in ReadingGrammarDependency,
+      as: :reading_grammar_dependency,
+      where: d.reading_id == ^reading_id and d.grammar_point_id in ^grammar_point_ids
   end
 end

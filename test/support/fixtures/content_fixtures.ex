@@ -1,11 +1,12 @@
 defmodule Hanguko.ContentFixtures do
   @moduledoc """
-  Test helpers for creating decks, items, readings, and reading completions
-  directly, without YAML packs.
+  Test helpers for creating decks, items, readings, reading dependencies,
+  and reading completions directly, without YAML packs.
   """
 
   alias Hanguko.Repo
   alias Hanguko.Content.{Deck, GrammarPoint, Item, Reading}
+  alias Hanguko.Content.{ReadingGrammarDependency, ReadingItemDependency}
   alias Hanguko.Progress.ReadingCompletion
 
   def deck_fixture(attrs \\ %{}) do
@@ -90,6 +91,24 @@ defmodule Hanguko.ContentFixtures do
 
     %Reading{deck_id: deck.id}
     |> Reading.import_changeset(attrs)
+    |> Repo.insert!()
+  end
+
+  @doc """
+  Declares `item` as a vocabulary dependency of `reading`, the way the
+  importer would after resolving a pack's `dependencies: items:`.
+  """
+  def reading_item_dependency_fixture(%Reading{} = reading, %Item{} = item) do
+    %ReadingItemDependency{reading_id: reading.id, item_id: item.id}
+    |> Repo.insert!()
+  end
+
+  @doc """
+  Declares `point` as a grammar dependency of `reading`, the way the
+  importer would after resolving a pack's `dependencies: grammar_points:`.
+  """
+  def reading_grammar_dependency_fixture(%Reading{} = reading, %GrammarPoint{} = point) do
+    %ReadingGrammarDependency{reading_id: reading.id, grammar_point_id: point.id}
     |> Repo.insert!()
   end
 

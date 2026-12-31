@@ -1,6 +1,6 @@
 # Domain model
 
-Thirteen tables in two halves — the curriculum, loaded from `priv/content`, and
+Fifteen tables in two halves — the curriculum, loaded from `priv/content`, and
 the per-user progress built on top of it — plus `audio_clips`, which belongs to
 neither. All primary keys are `bigserial`, and all timestamps are
 `utc_datetime` (second precision).
@@ -20,7 +20,11 @@ erDiagram
   decks ||--o{ deck_enrollments : "chosen by"
   grammar_points ||--o{ items : "demonstrated by"
   grammar_points ||--o{ grammar_progress : "marked learned"
+  grammar_points ||--o{ reading_grammar_dependencies : "needed by"
   readings ||--o{ reading_completions : "completed by"
+  readings ||--o{ reading_item_dependencies : "requires"
+  readings ||--o{ reading_grammar_dependencies : "requires"
+  items ||--o{ reading_item_dependencies : "needed by"
   items ||--o{ cards : "generates"
   cards ||--o{ review_logs : "logs"
   users |o--o{ audio_clips : "asked for"
@@ -98,6 +102,18 @@ Readings designed for reading comprehension, consisting of paragraphs and belong
 **Invariant:** every paragraph must contain non-empty `korean` text.
 An empty paragraph list or a paragraph with blank `korean` text is rejected by
 the changeset.
+
+### `reading_item_dependencies` and `reading_grammar_dependencies`
+
+What a reading requires before it unlocks: one row per declared vocabulary
+item or grammar point. The importer writes them, from the reading's
+`dependencies:` in its pack, and re-importing syncs them to what the pack
+declares; a reading that leaves the packs takes its rows with it. Both
+foreign keys are `on_delete: :restrict`, so curriculum a reading depends on
+can't be deleted out from under it.
+
+Whether a declared dependency counts as met is the learner's business, not
+the table's — the Learned State check lives in `Hanguko.Progress`.
 
 ## Progress
 
@@ -222,6 +238,12 @@ at a different clip with nothing to keep in sync.
 
 * **Content is retired, never deleted.** Both foreign keys from progress into
   curriculum are `restrict`, which enforces it at the database level.
+* **A reading unlocks when its dependencies are learned.** A vocabulary
+  dependency is met by a card of the item in `review` or `relearning` state,
+  a grammar dependency by a `grammar_progress` row; a reading with no
+  dependencies is always unlocked, and a completed reading stays readable
+  even if a dependency later regresses. The evaluation lives in
+  `Hanguko.Progress`.
 * **Cards appear on first review**, so counts of "new" are computed from the
   absence of rows, not from a status column.
 * **An item is studied at most once a day.** The queue buries the sibling
