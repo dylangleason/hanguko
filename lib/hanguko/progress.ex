@@ -2,22 +2,25 @@ defmodule Hanguko.Progress do
   @moduledoc """
   A learner's progress over time: study streaks, daily activity, recent
   totals, retention, the reviews coming due, where their cards stand, which
-  readings they have completed, and which readings they are allowed to study.
+  readings and dialogues they have completed, and which of them they are
+  allowed to study.
 
   The analytics are computed from rows the study loop already writes — mostly
   `review_logs`, which keeps every review along with the card's state before
-  and after it — rather than stored separately. Reading completions are
-  stored in `reading_completions`, one row per learner and reading. They
-  record when a reading was finished and do not affect SRS scheduling or the
-  study queue; completed readings remain readable.
+  and after it — rather than stored separately. Completions are stored in
+  `reading_completions` and `dialogue_completions`, one row per learner and
+  piece of comprehension material. They record when the material was finished
+  and do not affect SRS scheduling or the study queue; completed material
+  remains readable.
 
-  A reading is **locked** until every dependency it declares — vocabulary
-  items and grammar points, in the curriculum's junction tables — is in the
-  learner's **Learned State** (see GLOSSARY.md): a card of the item in
-  `review` or `relearning` state, and a `grammar_progress` row for the
-  grammar point. `unmet_reading_dependencies/2` evaluates that per learner,
-  and `ready_to_read/1` lists what is unlocked and not yet completed. A
-  reading with no dependencies is always unlocked.
+  A reading or dialogue is **locked** until every dependency it declares —
+  vocabulary items and grammar points, in the curriculum's junction tables —
+  is in the learner's **Learned State** (see GLOSSARY.md): a card of the item
+  in `review` or `relearning` state, and a `grammar_progress` row for the
+  grammar point. `unmet_reading_dependencies/2` and
+  `unmet_dialogue_dependencies/2` evaluate that per learner, and
+  `ready_to_read/1` and `ready_to_read_dialogues/1` list what is unlocked and
+  not yet completed. Material with no dependencies is always unlocked.
 
   Days are **study days**: in the learner's time zone, turning over at their
   rollover hour (see `Hanguko.SRS.Day`). A review at 1am counts for the day
@@ -26,8 +29,8 @@ defmodule Hanguko.Progress do
   The queries themselves are in `Hanguko.Progress.Queries`.
   """
   alias Hanguko.Accounts.Scope
-  alias Hanguko.Content.Reading
-  alias Hanguko.Progress.{Queries, ReadingCompletion}
+  alias Hanguko.Content.{Dialogue, Reading}
+  alias Hanguko.Progress.{DialogueCompletion, Queries, ReadingCompletion}
   alias Hanguko.Repo
   alias Hanguko.SRS
   alias Hanguko.SRS.{Day, Settings}
@@ -327,6 +330,154 @@ defmodule Hanguko.Progress do
     scope
     |> user_id()
     |> Queries.ready_to_read()
+    |> Repo.all()
+  end
+
+  ## Dialogue Completions
+
+  @doc """
+  Marks a dialogue as completed for the scope's user at `now`.
+
+  `dialogue` is a `%Hanguko.Content.Dialogue{}` or its id. `now` is when the
+  dialogue was completed and defaults to the current time.
+
+  Returns `{:ok, dialogue_completion}` on success, `{:error, changeset}` on
+  validation or database errors, or `{:error, :unauthenticated}` for a `nil`
+  scope.
+  """
+  def mark_dialogue_complete(scope, dialogue, now \\ DateTime.utc_now(:second))
+
+  def mark_dialogue_complete(nil, _dialogue, _now), do: {:error, :unauthenticated}
+
+  def mark_dialogue_complete(%Scope{user: user}, dialogue, now) do
+    %DialogueCompletion{user_id: user.id, dialogue_id: dialogue_id(dialogue)}
+    |> DialogueCompletion.changeset(%{completed_at: now})
+    |> Repo.insert()
+  end
+
+  @doc """
+  Returns the dialogue completion record for the scope's user and `dialogue`,
+  or `nil` if not completed or the scope is `nil`.
+
+  `dialogue` is a `%Hanguko.Content.Dialogue{}` or its id.
+  """
+  def get_dialogue_completion(nil, _dialogue), do: nil
+
+  def get_dialogue_completion(%Scope{user: user}, dialogue) do
+    user.id
+    |> Queries.dialogue_completion(dialogue_id(dialogue))
+    |> Repo.one()
+  end
+
+  @doc """
+  Returns `true` if the scope's user has completed `dialogue`, or `false` for
+  an anonymous visitor or an uncompleted dialogue.
+
+  `dialogue` is a `%Hanguko.Content.Dialogue{}` or its id.
+  """
+  def dialogue_completed?(nil, _dialogue), do: false
+
+  def dialogue_completed?(%Scope{user: user}, dialogue) do
+    user.id
+    |> Queries.dialogue_completion(dialogue_id(dialogue))
+    |> Repo.exists?()
+  end
+
+  @doc """
+  Returns a list of dialogue IDs that the scope's user has completed.
+  Anonymous visitors have completed nothing.
+  """
+  def list_completed_dialogue_ids(nil), do: []
+
+  def list_completed_dialogue_ids(%Scope{user: user}) do
+    user.id
+    |> Queries.completed_dialogue_ids()
+    |> Repo.all()
+  end
+
+  @doc """
+  Removes a dialogue completion record for `dialogue`, which is a
+  `%Hanguko.Content.Dialogue{}` or its id.
+
+  Returns `{:ok, count}` where `count` is the number of deleted rows (0 or 1),
+  or `{:error, :unauthenticated}` for a `nil` scope.
+  """
+  def unmark_dialogue_complete(nil, _dialogue), do: {:error, :unauthenticated}
+
+  def unmark_dialogue_complete(%Scope{user: user}, dialogue) do
+    {count, _} = Repo.delete_all(Queries.dialogue_completion(user.id, dialogue_id(dialogue)))
+    {:ok, count}
+  end
+
+  defp dialogue_id(%Dialogue{id: dialogue_id}), do: dialogue_id
+  defp dialogue_id(dialogue_id) when is_integer(dialogue_id), do: dialogue_id
+
+  ## Dialogue unlocks
+
+  @doc """
+  For each of `dialogues`, the dependencies that are not yet in the scope's
+  user's **Learned State**: a map of dialogue id to
+  `%{unmet?: boolean, items: [%Item{}], grammar_points: [%GrammarPoint{}]}`.
+
+  `unmet?` is true when at least one dependency is missing; the two lists
+  name what is missing. A dialogue whose dependencies are all met — or that
+  declares none — has `unmet?: false` and two empty lists.
+
+  A vocabulary dependency is met when the user owns a card for the item in
+  `review` or `relearning` state; a grammar dependency is met when a
+  `grammar_progress` row exists for the point.
+
+  An anonymous visitor has learned nothing, so every dependency of theirs is
+  unmet and only dependency-free dialogues are unlocked for them.
+  """
+  def unmet_dialogue_dependencies(scope, dialogues) do
+    user_id = user_id(scope)
+    dialogue_ids = Enum.map(dialogues, & &1.id)
+
+    items_by_dialogue =
+      user_id
+      |> Queries.unmet_dialogue_item_dependencies(dialogue_ids)
+      |> Repo.all()
+      |> Enum.group_by(fn {dialogue_id, _item} -> dialogue_id end, fn {_dialogue_id, item} ->
+        item
+      end)
+
+    grammar_by_dialogue =
+      user_id
+      |> Queries.unmet_dialogue_grammar_dependencies(dialogue_ids)
+      |> Repo.all()
+      |> Enum.group_by(fn {dialogue_id, _point} -> dialogue_id end, fn {_dialogue_id, point} ->
+        point
+      end)
+
+    Map.new(dialogues, fn dialogue ->
+      items = Map.get(items_by_dialogue, dialogue.id, [])
+      grammar_points = Map.get(grammar_by_dialogue, dialogue.id, [])
+
+      {dialogue.id,
+       %{
+         unmet?: items != [] or grammar_points != [],
+         items: items,
+         grammar_points: grammar_points
+       }}
+    end)
+  end
+
+  @doc """
+  The dialogues the scope's user is ready to read: unlocked — every declared
+  dependency is in their **Learned State** — and not yet completed. In
+  curriculum order, deck by deck, then by the dialogue's position, with each
+  dialogue's deck preloaded.
+
+  Completed dialogues are left out: they stay readable from wherever the
+  learner finished them, but they are no longer *newly* available to read.
+  An anonymous visitor has learned nothing, so only dependency-free dialogues
+  are offered to them.
+  """
+  def ready_to_read_dialogues(scope) do
+    scope
+    |> user_id()
+    |> Queries.ready_to_read_dialogues()
     |> Repo.all()
   end
 end

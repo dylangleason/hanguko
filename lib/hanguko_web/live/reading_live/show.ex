@@ -35,7 +35,7 @@ defmodule HangukoWeb.ReadingLive.Show do
   alias Hanguko.{Content, Progress}
   alias Hanguko.Content.Item
   alias HangukoWeb.Live.PerUserAction
-  import HangukoWeb.StudyComponents, only: [reading_complete_control: 1]
+  import HangukoWeb.StudyComponents, only: [complete_control: 1]
 
   @impl true
   def render(assigns) do
@@ -79,10 +79,10 @@ defmodule HangukoWeb.ReadingLive.Show do
               </.link>
               · Level {@reading.level} · {length(@reading.paragraphs)} paragraphs
             </p>
-            <.reading_complete_control
+            <.complete_control
               :if={not @locked}
               id="reading-complete-control"
-              reading={@reading}
+              kind="reading"
               completed={@completed}
             />
           </div>

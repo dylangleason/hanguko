@@ -165,4 +165,32 @@ defmodule Hanguko.Content.PacksTest do
       end
     end
   end
+
+  test "dialogues have titles, speakers with voices, and valid lines" do
+    dialogues = Hanguko.Repo.all(Hanguko.Content.Dialogue)
+    refute dialogues == []
+
+    for dialogue <- dialogues do
+      assert dialogue.title, "#{dialogue.slug} has no title"
+      refute dialogue.lines == [], "#{dialogue.slug} has no lines"
+
+      for line <- dialogue.lines do
+        assert is_binary(line["korean"]) and line["korean"] != "",
+               "#{dialogue.slug} has invalid line: #{inspect(line)}"
+
+        # Every line is spoken by a declared speaker, so audio generation
+        # always has a voice to speak it with.
+        assert Map.has_key?(dialogue.speakers, line["speaker"]),
+               "#{dialogue.slug} line speaker #{inspect(line["speaker"])} is not declared"
+      end
+
+      for {id, speaker} <- dialogue.speakers do
+        assert is_binary(speaker["name"]) and speaker["name"] != "",
+               "#{dialogue.slug} speaker #{id} has no name"
+
+        assert is_binary(speaker["voice"]) and speaker["voice"] != "",
+               "#{dialogue.slug} speaker #{id} has no voice"
+      end
+    end
+  end
 end

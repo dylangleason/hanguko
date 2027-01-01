@@ -7,10 +7,18 @@ defmodule Hanguko.Audio.Batch do
   Mix: both entry points call these functions and print the result themselves,
   so the loop that spends money exists once.
 
-  Texts are passed in rather than read from `Hanguko.Content`, which keeps the
-  audio subsystem unaware of the curriculum. Deciding what is worth
+  Entries are passed in rather than read from `Hanguko.Content`, which keeps
+  the audio subsystem unaware of the curriculum. Deciding what is worth
   pronouncing is the caller's business; this module only knows how to buy it in
   bulk without buying anything twice.
+
+  An entry is a text or a `{text, opts}` pair, where `opts` is a keyword list
+  of `Hanguko.Audio` options for that entry's clip — in practice a dialogue
+  speaker's `:voice`, so one batch can pre-render a dialogue with every line
+  in the voice its speaker speaks with. An entry's options are merged over the
+  options passed to the batch itself. Two entries are one clip when their
+  texts canonicalize alike under the same options: the same text under another
+  voice is another clip.
 
   Nothing here raises on a failed clip. One text that the provider refuses
   shouldn't abandon the other two hundred, so failures are collected and
@@ -22,18 +30,18 @@ defmodule Hanguko.Audio.Batch do
   @max_concurrency 4
 
   @doc """
-  Returns what `generate/2` would synthesize for `texts`, as
+  Returns what `generate/2` would synthesize for `entries`, as
   `%{texts: [text], characters: n}`.
 
   This is what `--dry-run` prints and what a real run prints before it starts,
   so the decision to spend is made against a number rather than a hope. The
-  texts are those with no clip yet, found in one query with
+  texts are those with no clip yet, found in one query per distinct voice with
   `Hanguko.Audio.urls_for/2`; `characters` counts them the way the provider
   bills and the monthly budget sums, over the canonical form. De-duplication
-  goes by that same canonical form rather than by literal spelling, so two
-  spellings differing only in spacing or Unicode normalization are one text
-  here - one clip serves both, and counting them separately would overstate the
-  spend and buy the clip twice.
+  goes by the clip key - the canonical form under the options that key the
+  clip - so two spellings differing only in spacing or Unicode normalization
+  are one text here: one clip serves both, and counting them separately would
+  overstate the spend and buy the clip twice.
 
   Returns `%{texts: [], characters: 0}` when audio is disabled, since no text
   can be matched to a clip without a provider to key it by. A caller that
@@ -43,20 +51,19 @@ defmodule Hanguko.Audio.Batch do
   Takes the same `:provider`, `:voice` and `:storage` options as
   `Hanguko.Audio.clip_key/2`.
   """
-  def pending(texts, opts \\ []) do
-    texts = Enum.uniq_by(texts, &Audio.canonical/1)
-
+  def pending(entries, opts \\ []) do
     if Audio.enabled?(opts) do
-      missing = missing_texts(texts, opts)
+      missing = entries |> normalize() |> dedupe(opts) |> missing_entries(opts)
+      texts = texts_of(missing)
 
-      %{texts: missing, characters: characters(missing)}
+      %{texts: texts, characters: characters(texts)}
     else
       %{texts: [], characters: 0}
     end
   end
 
   @doc """
-  Synthesizes and stores a clip for each of `texts` that hasn't got one,
+  Synthesizes and stores a clip for each of `entries` that hasn't got one,
   returning `%{generated: n, skipped: n, failed: [{text, reason}]}`.
 
   Every clip is recorded with `source: :batch`, which keeps pre-rendering the
@@ -78,26 +85,34 @@ defmodule Hanguko.Audio.Batch do
   Options: those of `Hanguko.Audio.ensure_clip/2`, plus
 
     * `:max_concurrency` - how many texts to synthesize at once
-    * `:missing` - precomputed list of missing texts from `pending/2`, skipping
-      the check for already-stored clips
+    * `:missing` - precomputed list of missing entries from `pending/2`,
+      skipping the check for already-stored clips. Entries passed here are
+      matched by clip key, so a `{text, opts}` pair only matches an entry
+      whose options key the same clip
   """
-  def generate(texts, opts \\ []) do
+  def generate(entries, opts \\ []) do
     if Audio.enabled?(opts) do
-      {texts, missing, opts} = resolve_missing(texts, opts)
+      {entries, missing, opts} = resolve_missing(entries, opts)
       opts = Keyword.put(opts, :source, :batch)
 
       {generated, failed} =
-        tally(missing, opts, fn text -> {text, Audio.ensure_clip(text, opts)} end)
+        tally(missing, opts, fn {text, entry_opts} ->
+          {text, Audio.ensure_clip(text, Keyword.merge(opts, entry_opts))}
+        end)
 
-      %{generated: generated, skipped: length(texts) - length(missing), failed: failed}
+      %{generated: generated, skipped: length(entries) - length(missing), failed: failed}
     else
-      texts = Enum.uniq_by(texts, &Audio.canonical/1)
-      %{generated: 0, skipped: 0, failed: Enum.map(texts, &{&1, :disabled})}
+      texts =
+        entries
+        |> normalize()
+        |> Enum.uniq_by(fn {text, _entry_opts} -> Audio.canonical(text) end)
+
+      %{generated: 0, skipped: 0, failed: Enum.map(texts, &{elem(&1, 0), :disabled})}
     end
   end
 
   @doc """
-  Runs `pending/2` and `generate/2` for `texts`, returning
+  Runs `pending/2` and `generate/2` for `entries`, returning
   `%{missing: [text], characters: n, generated: n, skipped: n, failed: [{text, reason}]}`.
 
   This is what `mix hanguko.audio.generate` and
@@ -110,34 +125,16 @@ defmodule Hanguko.Audio.Batch do
     * `:on_pending` - an optional 1-arity function called with
       `%{texts: missing, characters: characters}` before synthesis begins
   """
-  def run(texts, opts \\ []) do
-    {missing, characters, opts} =
-      case Keyword.pop(opts, :missing) do
-        {nil, opts} ->
-          %{texts: missing, characters: characters} = pending(texts, opts)
-          {missing, characters, opts}
-
-        {missing, opts} when is_list(missing) ->
-          canonical_map = Map.new(texts, fn text -> {Audio.canonical(text), text} end)
-
-          missing =
-            missing
-            |> Enum.uniq_by(&Audio.canonical/1)
-            |> Enum.filter(&Map.has_key?(canonical_map, Audio.canonical(&1)))
-
-          {missing, characters(missing), opts}
-
-        {invalid, _opts} ->
-          raise ArgumentError, "expected :missing to be a list of texts, got: #{inspect(invalid)}"
-      end
+  def run(entries, opts \\ []) do
+    {missing, characters, opts} = missing_and_characters(entries, opts)
 
     if on_pending = opts[:on_pending] do
-      on_pending.(%{texts: missing, characters: characters})
+      on_pending.(%{texts: texts_of(missing), characters: characters})
     end
 
-    results = generate(texts, Keyword.put(opts, :missing, missing))
+    results = generate(entries, Keyword.put(opts, :missing, missing))
 
-    Map.merge(results, %{missing: missing, characters: characters})
+    Map.merge(results, %{missing: texts_of(missing), characters: characters})
   end
 
   @doc """
@@ -165,30 +162,75 @@ defmodule Hanguko.Audio.Batch do
     %{repaired: repaired, failed: failed}
   end
 
-  defp resolve_missing(texts, opts) do
+  # An entry is a text or a {text, opts} pair; the pair's opts are merged over
+  # the batch's own for that entry's clip.
+  defp normalize(entries) do
+    Enum.map(entries, fn
+      {text, opts} when is_binary(text) and is_list(opts) -> {text, opts}
+      text when is_binary(text) -> {text, []}
+    end)
+  end
+
+  # One clip per clip key: the same text given twice, or twice under options
+  # that key the same clip, is bought once.
+  defp dedupe(entries, opts) do
+    Enum.uniq_by(entries, &clip_key(&1, opts))
+  end
+
+  defp texts_of(entries), do: Enum.map(entries, &elem(&1, 0))
+
+  defp clip_key({text, entry_opts}, opts),
+    do: Audio.clip_key(text, Keyword.merge(opts, entry_opts))
+
+  # The entries whose clip is not stored yet. A clip's key includes the voice,
+  # so the lookup goes out once per distinct voice rather than once per entry.
+  defp missing_entries(entries, opts) do
+    stored_by_voice =
+      entries
+      |> Enum.group_by(&voice_of/1)
+      |> Map.new(fn {voice, grouped} ->
+        {voice, Audio.urls_for(texts_of(grouped), voice_opts(opts, voice))}
+      end)
+
+    Enum.reject(entries, fn entry ->
+      Map.has_key?(Map.fetch!(stored_by_voice, voice_of(entry)), elem(entry, 0))
+    end)
+  end
+
+  defp voice_of({_text, entry_opts}), do: Keyword.get(entry_opts, :voice)
+
+  defp voice_opts(opts, nil), do: opts
+  defp voice_opts(opts, voice), do: Keyword.put(opts, :voice, voice)
+
+  defp resolve_missing(entries, opts) do
     case Keyword.pop(opts, :missing) do
       {nil, opts} ->
-        texts = Enum.uniq_by(texts, &Audio.canonical/1)
-        {texts, missing_texts(texts, opts), opts}
+        entries = entries |> normalize() |> dedupe(opts)
+        {entries, missing_entries(entries, opts), opts}
 
       {missing, opts} when is_list(missing) ->
-        canonical_map = Map.new(texts, fn text -> {Audio.canonical(text), text} end)
+        entries = entries |> normalize() |> dedupe(opts)
+        missing_keys = MapSet.new(normalize(missing), &clip_key(&1, opts))
 
-        missing =
-          missing
-          |> Enum.uniq_by(&Audio.canonical/1)
-          |> Enum.filter(&Map.has_key?(canonical_map, Audio.canonical(&1)))
-
-        {Map.values(canonical_map), missing, opts}
+        missing = Enum.filter(entries, &MapSet.member?(missing_keys, clip_key(&1, opts)))
+        {entries, missing, opts}
 
       {invalid, _opts} ->
-        raise ArgumentError, "expected :missing to be a list of texts, got: #{inspect(invalid)}"
+        raise ArgumentError, "expected :missing to be a list of entries, got: #{inspect(invalid)}"
     end
   end
 
-  defp missing_texts(texts, opts) do
-    stored = Audio.urls_for(texts, opts)
-    Enum.reject(texts, &Map.has_key?(stored, &1))
+  # What `generate/2` would synthesize for `entries`, as the entries themselves
+  # - so their per-entry options survive into the synthesis - and the
+  # characters they would spend. Empty when audio is disabled: nothing can be
+  # matched to a clip without a provider to key it by.
+  defp missing_and_characters(entries, opts) do
+    if Audio.enabled?(opts) do
+      {_entries, missing, opts} = resolve_missing(entries, opts)
+      {missing, characters(texts_of(missing)), opts}
+    else
+      {[], 0, opts}
+    end
   end
 
   # Runs `fun` over `items` with bounded concurrency, counting the successes

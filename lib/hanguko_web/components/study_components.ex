@@ -557,26 +557,26 @@ defmodule HangukoWeb.StudyComponents do
   end
 
   @doc """
-  A control to mark a reading as complete, or to remove the completion once it
-  is marked.
+  A control to mark comprehension material — a reading or a dialogue — as
+  complete, or to remove the completion once it is marked.
 
   The button shows "Mark complete" when `completed` is false and "Completed"
-  when true. The LiveView handles the `mark_reading_complete` and
-  `unmark_reading_complete` events; anonymous visitors using the control are
+  when true. The LiveView handles the `mark_<kind>_complete` and
+  `unmark_<kind>_complete` events; anonymous visitors using the control are
   redirected to log in by the LiveView.
   """
   attr :id, :string, required: true
-  attr :reading, :map, required: true, doc: "the reading to mark complete"
-  attr :completed, :boolean, required: true, doc: "whether the reading is already completed"
+  attr :kind, :string, required: true, values: ~w(reading dialogue), doc: "what is completed"
+  attr :completed, :boolean, required: true, doc: "whether the material is already completed"
   attr :class, :string, default: nil
 
-  def reading_complete_control(assigns) do
+  def complete_control(assigns) do
     ~H"""
     <div id={@id} class={[@class, "mt-2"]}>
       <button
         type="button"
-        id={if(@completed, do: "unmark-reading-complete", else: "mark-reading-complete")}
-        phx-click={if(@completed, do: "unmark_reading_complete", else: "mark_reading_complete")}
+        id={if(@completed, do: "unmark-#{@kind}-complete", else: "mark-#{@kind}-complete")}
+        phx-click={if(@completed, do: "unmark_#{@kind}_complete", else: "mark_#{@kind}_complete")}
         class={[
           "inline-flex items-center gap-2 rounded-field px-3 py-1.5 text-sm font-semibold text-success transition",
           if(@completed,
@@ -593,19 +593,20 @@ defmodule HangukoWeb.StudyComponents do
   end
 
   @doc """
-  A small checkmark badge shown next to a completed reading.
+  A small checkmark badge shown next to completed comprehension material.
 
   Renders only when `completed` is true.
   """
-  attr :reading, :map, required: true, doc: "the reading that may be completed"
-  attr :completed, :boolean, required: true, doc: "whether the reading is completed"
+  attr :kind, :string, required: true, values: ~w(reading dialogue), doc: "what was completed"
+  attr :item, :map, required: true, doc: "the reading or dialogue that may be completed"
+  attr :completed, :boolean, required: true, doc: "whether the material is completed"
   attr :class, :string, default: nil
 
-  def reading_complete_badge(assigns) do
+  def complete_badge(assigns) do
     ~H"""
     <span
       :if={@completed}
-      id={"reading-complete-badge-#{@reading.id}"}
+      id={"#{@kind}-complete-badge-#{@item.id}"}
       class={@class}
       aria-label="Completed"
     >

@@ -78,6 +78,46 @@ defmodule HangukoWeb.DashboardLiveTest do
       refute has_element?(view, "#ready-reading-#{completed.id}")
     end
 
+    test "shows the dialogues that are ready to read", %{conn: conn, user: user} do
+      deck = deck_fixture()
+      apple = item_fixture(deck, korean: "사과", meaning: "apple")
+
+      ready = dialogue_fixture(deck, slug: "ready-dialogue", title: "Ready Dialogue")
+      dialogue_item_dependency_fixture(ready, apple)
+      card_fixture(user, apple, state: :review)
+
+      gated = dialogue_fixture(deck, slug: "gated-dialogue", title: "Gated Dialogue")
+      dialogue_item_dependency_fixture(gated, item_fixture(deck, korean: "배"))
+
+      completed = dialogue_fixture(deck, slug: "completed-dialogue", title: "Completed Dialogue")
+      dialogue_completion_fixture(user, completed)
+
+      {:ok, view, _html} = live(conn, ~p"/dashboard")
+
+      assert has_element?(view, "#ready-to-read")
+      assert has_element?(view, "#ready-dialogue-#{ready.id}", "Ready Dialogue")
+      refute has_element?(view, "#ready-dialogue-#{gated.id}")
+      refute has_element?(view, "#ready-dialogue-#{completed.id}")
+    end
+
+    test "a dialogue joins Ready to Read as its last dependency is learned", %{
+      conn: conn,
+      user: user
+    } do
+      deck = deck_fixture()
+      apple = item_fixture(deck, korean: "사과", meaning: "apple")
+      dialogue = dialogue_fixture(deck, slug: "gated-dialogue", title: "Gated Dialogue")
+      dialogue_item_dependency_fixture(dialogue, apple)
+
+      {:ok, view, _html} = live(conn, ~p"/dashboard")
+      refute has_element?(view, "#ready-dialogue-#{dialogue.id}")
+
+      card_fixture(user, apple, state: :review)
+
+      {:ok, view_after, _html} = live(conn, ~p"/dashboard")
+      assert has_element?(view_after, "#ready-dialogue-#{dialogue.id}", "Gated Dialogue")
+    end
+
     test "a reading joins Ready to Read as its last dependency is learned", %{
       conn: conn,
       user: user

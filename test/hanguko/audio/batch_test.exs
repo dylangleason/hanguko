@@ -265,6 +265,89 @@ defmodule Hanguko.Audio.BatchTest do
     end
   end
 
+  describe "voice-mapped entries" do
+    # Entries may carry their own options — in practice a dialogue speaker's
+    # voice — so one batch pre-renders a conversation in alternating voices.
+    @voice_a "voice-a"
+    @voice_b "voice-b"
+
+    setup do
+      on_exit(fn ->
+        pairs = for text <- @texts, voice <- [nil, @voice_a, @voice_b], do: {text, voice}
+
+        for {text, voice} <- pairs do
+          opts = if(voice, do: [voice: voice], else: [])
+
+          text
+          |> Audio.clip_key(opts)
+          |> Audio.storage_path("audio/mpeg")
+          |> Local.full_path()
+          |> File.rm_rf!()
+        end
+      end)
+
+      :ok
+    end
+
+    test "synthesizes each entry with its own voice" do
+      entries = [{"안녕하세요", [voice: @voice_a]}, {"고마워요", [voice: @voice_b]}]
+
+      assert %{generated: 2, skipped: 0, failed: []} = Batch.generate(entries)
+
+      assert_received {Fake, :synthesize, "안녕하세요", @voice_a}
+      assert_received {Fake, :synthesize, "고마워요", @voice_b}
+    end
+
+    test "keys a voice-mapped clip apart from the default voice's clip" do
+      Batch.generate([{"안녕하세요", [voice: @voice_a]}])
+
+      # The default voice is another clip, and it is still missing.
+      assert %{texts: ["안녕하세요"], characters: 5} = Batch.pending(["안녕하세요"])
+    end
+
+    test "buys one clip per text and voice, collapsing duplicates" do
+      entries = [
+        {"안녕하세요", [voice: @voice_a]},
+        {"안녕하세요", [voice: @voice_a]},
+        {"안녕하세요", [voice: @voice_b]}
+      ]
+
+      # Three entries, two clips: the duplicate spelling of the first voice
+      # is collapsed, the second voice is another clip.
+      assert %{generated: 2, skipped: 0, failed: []} = Batch.generate(entries)
+
+      assert_received {Fake, :synthesize, "안녕하세요", @voice_a}
+      assert_received {Fake, :synthesize, "안녕하세요", @voice_b}
+    end
+
+    test "skips an entry whose voice-mapped clip already exists" do
+      clip_fixture("안녕하세요", voice: @voice_a)
+
+      assert %{generated: 0, skipped: 1, failed: []} =
+               Batch.generate([{"안녕하세요", [voice: @voice_a]}])
+
+      refute_received {Fake, :synthesize, _, _}
+    end
+
+    test "pending reports a voice-mapped text missing in that voice only" do
+      # A clip in the default voice does not serve the voice-mapped entry.
+      clip_fixture("안녕하세요")
+
+      entries = [{"안녕하세요", [voice: @voice_a]}, {"안녕하세요", []}]
+
+      assert %{texts: ["안녕하세요"], characters: 5} = Batch.pending(entries)
+    end
+
+    test "run synthesizes missing voice-mapped entries" do
+      entries = [{"안녕하세요", [voice: @voice_a]}]
+
+      assert %{missing: ["안녕하세요"], characters: 5, generated: 1, skipped: 0, failed: []} =
+               Batch.run(entries)
+
+      assert_received {Fake, :synthesize, "안녕하세요", @voice_a}
+    end
+  end
+
   describe "repair/1" do
     test "re-synthesizes a clip whose audio is gone" do
       clip = clip_fixture("어머니")

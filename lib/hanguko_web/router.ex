@@ -96,6 +96,7 @@ defmodule HangukoWeb.Router do
       live "/grammar/:slug", GrammarLive.Show, :show
       live "/phrases", PhraseLive, :index
       live "/readings/:slug", ReadingLive.Show, :show
+      live "/dialogues/:slug", DialogueLive.Show, :show
     end
 
     post "/users/log-in", UserSessionController, :create

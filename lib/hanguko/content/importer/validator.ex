@@ -4,12 +4,15 @@ defmodule Hanguko.Content.Importer.Validator do
   """
   alias Hanguko.Content.Importer.Pack
 
-  @top_level_keys ~w(deck defaults items grammar readings)
+  @top_level_keys ~w(deck defaults items grammar readings dialogues)
   @deck_keys ~w(slug title title_ko kind level position description)
   @item_keys ~w(key kind korean romanization meaning part_of_speech hint notes tags metadata cloze)
   @grammar_keys ~w(slug title pattern summary level position explanation formation examples)
   @reading_keys ~w(slug title title_ko level position paragraphs dependencies)
   @paragraph_keys ~w(korean translation english)
+  @dialogue_keys ~w(slug title title_ko level position speakers lines dependencies)
+  @line_keys ~w(speaker korean translation english)
+  @speaker_keys ~w(name voice)
   @dependency_keys ~w(items grammar_points)
 
   @deck_defaults %{"title_ko" => nil, "description" => nil, "level" => 1, "position" => 0}
@@ -46,11 +49,11 @@ defmodule Hanguko.Content.Importer.Validator do
   end
 
   # Dependencies are resolved against the whole batch of packs, not the
-  # database: a reading may only depend on what the curriculum being imported
-  # declares, so a dependency that names nothing is caught here, at import
-  # time, rather than locking the reading forever at runtime. A bare item key
-  # names an item of the reading's own deck; a reference containing a slash
-  # is already the item's full source key, so it can name an item of any
+  # database: a dialogue or reading may only depend on what the curriculum being
+  # imported declares, so a dependency that names nothing is caught here, at
+  # import time, rather than locking the material forever at runtime. A bare
+  # item key names an item of the material's own deck; a reference containing a
+  # slash is already the item's full source key, so it can name an item of any
   # deck. Grammar points are named by their globally unique slug.
   defp resolve_dependencies(packs) do
     item_keys = MapSet.new(Pack.all_source_keys(packs))
@@ -58,8 +61,8 @@ defmodule Hanguko.Content.Importer.Validator do
 
     errors =
       Enum.flat_map(packs, fn pack ->
-        Enum.flat_map(pack.readings, fn reading ->
-          dependency_errors(reading, pack.slug, item_keys, grammar_slugs)
+        Enum.flat_map(pack.readings ++ pack.dialogues, fn comprehension ->
+          dependency_errors(comprehension, pack.slug, item_keys, grammar_slugs)
         end)
       end)
 
@@ -71,7 +74,11 @@ defmodule Hanguko.Content.Importer.Validator do
              pack
              | readings:
                  Enum.map(pack.readings, fn reading ->
-                   Map.put(reading, :dependencies, resolve_reading(reading, pack.slug))
+                   Map.put(reading, :dependencies, resolve_dependencies_for(reading, pack.slug))
+                 end),
+               dialogues:
+                 Enum.map(pack.dialogues, fn dialogue ->
+                   Map.put(dialogue, :dependencies, resolve_dependencies_for(dialogue, pack.slug))
                  end)
            }
          end)}
@@ -81,18 +88,18 @@ defmodule Hanguko.Content.Importer.Validator do
     end
   end
 
-  defp dependency_errors(reading, deck_slug, item_keys, grammar_slugs) do
-    label = reading.label
+  defp dependency_errors(comprehension, deck_slug, item_keys, grammar_slugs) do
+    label = comprehension.label
 
     item_errors =
-      for ref <- reading.dependencies.items,
+      for ref <- comprehension.dependencies.items,
           qualified = qualify_item_reference(ref, deck_slug),
           not MapSet.member?(item_keys, qualified) do
         "#{label}: dependency item #{inspect(ref)} is not an item in any pack"
       end
 
     grammar_errors =
-      for slug <- reading.dependencies.grammar_points,
+      for slug <- comprehension.dependencies.grammar_points,
           not MapSet.member?(grammar_slugs, slug) do
         "#{label}: dependency grammar point #{inspect(slug)} is not a grammar point in any pack"
       end
@@ -100,8 +107,8 @@ defmodule Hanguko.Content.Importer.Validator do
     item_errors ++ grammar_errors
   end
 
-  defp resolve_reading(reading, deck_slug) do
-    %{items: items, grammar_points: grammar_points} = reading.dependencies
+  defp resolve_dependencies_for(comprehension, deck_slug) do
+    %{items: items, grammar_points: grammar_points} = comprehension.dependencies
 
     %{
       items: items |> Enum.map(&qualify_item_reference(&1, deck_slug)) |> Enum.uniq(),
@@ -121,10 +128,11 @@ defmodule Hanguko.Content.Importer.Validator do
     raw_items = Map.get(doc, "items") || []
     raw_grammar = Map.get(doc, "grammar") || []
     raw_readings = Map.get(doc, "readings") || []
+    raw_dialogues = Map.get(doc, "dialogues") || []
 
     # Anything that isn't shaped like a pack is reported on its own:
     # there is nothing to walk through afterwards.
-    case shape_errors(name, raw_items, raw_grammar, raw_readings) do
+    case shape_errors(name, raw_items, raw_grammar, raw_readings, raw_dialogues) do
       [] ->
         errors =
           unknown_keys(doc, @top_level_keys, name) ++
@@ -147,13 +155,17 @@ defmodule Hanguko.Content.Importer.Validator do
         readings =
           build_readings(raw_readings, name, deck_attrs["level"])
 
+        dialogues =
+          build_dialogues(raw_dialogues, name, deck_attrs["level"])
+
         pack = %{
           file: name,
           slug: slug,
           deck: deck_attrs,
           items: items,
           grammar: grammar,
-          readings: readings
+          readings: readings,
+          dialogues: dialogues
         }
 
         all_items = Pack.all_items(pack)
@@ -164,8 +176,9 @@ defmodule Hanguko.Content.Importer.Validator do
             Enum.flat_map(grammar, & &1.errors)
 
         reading_errors = Enum.flat_map(readings, & &1.errors)
+        dialogue_errors = Enum.flat_map(dialogues, & &1.errors)
 
-        case errors ++ item_errors ++ reading_errors do
+        case errors ++ item_errors ++ reading_errors ++ dialogue_errors do
           [] -> {:ok, pack}
           errors -> {:error, errors}
         end
@@ -265,7 +278,7 @@ defmodule Hanguko.Content.Importer.Validator do
     end)
   end
 
-  defp shape_errors(file, items, grammar, readings) do
+  defp shape_errors(file, items, grammar, readings, dialogues) do
     cond do
       not is_list(items) ->
         ["#{file}: `items` must be a list"]
@@ -276,8 +289,11 @@ defmodule Hanguko.Content.Importer.Validator do
       not is_list(readings) ->
         ["#{file}: `readings` must be a list"]
 
-      items == [] and grammar == [] and readings == [] ->
-        ["#{file}: needs `items`, `grammar`, `readings`, or any combination"]
+      not is_list(dialogues) ->
+        ["#{file}: `dialogues` must be a list"]
+
+      items == [] and grammar == [] and readings == [] and dialogues == [] ->
+        ["#{file}: needs `items`, `grammar`, `readings`, `dialogues`, or any combination"]
 
       true ->
         []
@@ -402,6 +418,128 @@ defmodule Hanguko.Content.Importer.Validator do
     }
   end
 
+  defp build_dialogues(raw_dialogues, file, deck_level) do
+    raw_dialogues
+    |> Enum.with_index(1)
+    |> Enum.map(fn {raw, index} ->
+      build_dialogue(raw, index, file, deck_level)
+    end)
+  end
+
+  defp build_dialogue(raw, index, file, deck_level) when is_map(raw) do
+    label = "#{file}: dialogue #{index} (#{raw["slug"] || "no slug"})"
+    {speakers, speaker_errors} = normalize_speakers(raw["speakers"], label)
+    {lines, line_errors} = normalize_lines(raw["lines"] || [], label)
+    {dependencies, dependency_errors} = normalize_dependencies(raw["dependencies"], label)
+
+    attrs =
+      raw
+      |> Map.delete("dependencies")
+      |> Map.put("speakers", speakers)
+      |> Map.put("lines", lines)
+      |> Map.put("retired", false)
+      |> Map.put_new("level", deck_level)
+      |> Map.put_new("position", index)
+
+    errors =
+      unknown_keys(raw, @dialogue_keys, label) ++
+        speaker_errors ++
+        line_errors ++
+        dependency_errors ++
+        if lines == [], do: ["#{label}: needs at least one line"], else: []
+
+    %{
+      label: label,
+      slug: to_string(raw["slug"]),
+      attrs: attrs,
+      dependencies: dependencies,
+      errors: errors
+    }
+  end
+
+  defp build_dialogue(_raw, index, file, _deck_level) do
+    %{
+      label: nil,
+      slug: nil,
+      attrs: nil,
+      dependencies: %{items: [], grammar_points: []},
+      errors: ["#{file}: dialogue #{index} must be a map"]
+    }
+  end
+
+  # A dialogue's `speakers:` is its Voice Mapping: every speaker a line can
+  # name, with the display name and the text-to-speech voice the speaker is
+  # heard with. Whether a line's speaker is declared is checked by the
+  # changeset, once both maps are built.
+  defp normalize_speakers(nil, label),
+    do: {%{}, ["#{label}: needs a `speakers:` mapping each line's speaker names"]}
+
+  defp normalize_speakers(speakers, label) when is_map(speakers) do
+    errors =
+      Enum.flat_map(speakers, fn {id, speaker} ->
+        speaker_errors(speaker, "#{label} speaker #{id}")
+      end)
+
+    normalized =
+      Map.new(speakers, fn {id, speaker} -> {to_string(id), normalize_speaker(speaker)} end)
+
+    {normalized, errors}
+  end
+
+  defp normalize_speakers(_other, label),
+    do: {%{}, ["#{label}: speakers must be a map of speaker id to name and voice"]}
+
+  defp speaker_errors(speaker, label) when is_map(speaker) do
+    unknown_keys(speaker, @speaker_keys, label) ++
+      text_field_errors(speaker, ~w(name voice), label)
+  end
+
+  defp speaker_errors(_speaker, label), do: ["#{label}: must be a map"]
+
+  defp normalize_speaker(speaker) when is_map(speaker) do
+    %{"name" => speaker["name"], "voice" => speaker["voice"]}
+  end
+
+  defp normalize_speaker(_other), do: %{"name" => nil, "voice" => nil}
+
+  defp normalize_lines(lines, label) when is_list(lines) do
+    {normalized, errors} =
+      lines
+      |> Enum.with_index(1)
+      |> Enum.map(fn {line, index} ->
+        normalize_line(line, "#{label} line #{index}")
+      end)
+      |> Enum.reduce({[], []}, fn {line, line_errors}, {acc_lines, acc_errors} ->
+        {[line | acc_lines], acc_errors ++ line_errors}
+      end)
+
+    {Enum.reverse(normalized), errors}
+  end
+
+  defp normalize_lines(_other, label), do: {[], ["#{label}: lines must be a list"]}
+
+  defp normalize_line(line, label) when is_map(line) do
+    errors = unknown_keys(line, @line_keys, label) ++ translation_errors(line, label)
+
+    translation =
+      cond do
+        clean_text?(line["translation"]) -> line["translation"]
+        clean_text?(line["english"]) -> line["english"]
+        true -> nil
+      end
+
+    normalized = %{
+      "speaker" => line["speaker"],
+      "korean" => line["korean"],
+      "translation" => translation
+    }
+
+    {normalized, errors}
+  end
+
+  defp normalize_line(_other, label),
+    do: {%{}, ["#{label}: must be a map with `speaker` and `korean` text"]}
+
   # A reading's `dependencies:` names what must be learned before it
   # unlocks. Both lists are optional; the shape is checked here, and whether
   # what they name exists is checked against the whole batch of packs once
@@ -452,10 +590,12 @@ defmodule Hanguko.Content.Importer.Validator do
   defp clean_text?(text) when is_binary(text), do: String.trim(text) != ""
   defp clean_text?(_), do: false
 
-  defp translation_errors(p, label) do
-    for key <- ~w(translation english),
-        Map.has_key?(p, key),
-        val = p[key],
+  defp translation_errors(p, label), do: text_field_errors(p, ~w(translation english), label)
+
+  defp text_field_errors(map, keys, label) do
+    for key <- keys,
+        Map.has_key?(map, key),
+        val = map[key],
         not is_nil(val) and not is_binary(val) do
       "#{label}: #{key} must be text"
     end

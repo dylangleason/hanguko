@@ -3,6 +3,9 @@ defmodule Hanguko.Content.ImporterTest do
 
   alias Hanguko.Content.{
     Deck,
+    Dialogue,
+    DialogueGrammarDependency,
+    DialogueItemDependency,
     GrammarPoint,
     Importer,
     Item,
@@ -751,7 +754,7 @@ defmodule Hanguko.Content.ImporterTest do
   end
 
   @tag :tmp_dir
-  test "rejects a pack with empty items, grammar, and readings", %{tmp_dir: dir} do
+  test "rejects a pack with empty items, grammar, readings, and dialogues", %{tmp_dir: dir} do
     pack = """
     deck:
       slug: daily-life
@@ -760,11 +763,13 @@ defmodule Hanguko.Content.ImporterTest do
     items: []
     grammar: []
     readings: []
+    dialogues: []
     """
 
     write_packs(dir, %{"daily_life.yml" => pack})
     assert {:error, errors} = Importer.import_dir(dir)
-    assert "daily_life.yml: needs `items`, `grammar`, `readings`, or any combination" in errors
+
+    assert "daily_life.yml: needs `items`, `grammar`, `readings`, `dialogues`, or any combination" in errors
   end
 
   @tag :tmp_dir
@@ -1194,5 +1199,503 @@ defmodule Hanguko.Content.ImporterTest do
       |> Enum.map(& &1.item_id)
 
     assert item_ids == [coffee.id]
+  end
+
+  @dialogue_pack """
+  deck:
+    slug: daily-life
+    title: Daily Life
+    title_ko: 일상 생활
+    kind: vocab
+    position: 1
+  defaults:
+    kind: word
+  items:
+    - korean: 사과
+      meaning: apple
+  dialogues:
+    - slug: at-the-market
+      title: At the Market
+      title_ko: 시장에 가서
+      speakers:
+        minsu:
+          name: 민수
+          voice: ko-KR-Wavenet-A
+        yejsl:
+          name: 예슬
+          voice: ko-KR-Wavenet-B
+      lines:
+        - speaker: minsu
+          korean: 안녕하세요! 사과를 드릴까요?
+          translation: Hello! Shall I offer you an apple?
+        - speaker: yejsl
+          korean: 네, 주세요.
+          english: Yes, please.
+  """
+
+  @tag :tmp_dir
+  test "imports dialogues with their speakers, voice mappings, and lines", %{tmp_dir: dir} do
+    write_packs(dir, %{"daily_life.yml" => @dialogue_pack})
+
+    assert {:ok, stats} = Importer.import_dir(dir)
+    assert stats.dialogues == %{created: 1, updated: 0, unchanged: 0, retired: 0}
+
+    deck = Repo.get_by!(Deck, slug: "daily-life")
+    dialogue = Repo.get_by!(Dialogue, slug: "at-the-market")
+
+    assert dialogue.deck_id == deck.id
+    assert dialogue.title == "At the Market"
+    assert dialogue.title_ko == "시장에 가서"
+    assert dialogue.position == 1
+
+    # The Voice Mapping: each speaker's display name and TTS voice.
+    assert dialogue.speakers == %{
+             "minsu" => %{"name" => "민수", "voice" => "ko-KR-Wavenet-A"},
+             "yejsl" => %{"name" => "예슬", "voice" => "ko-KR-Wavenet-B"}
+           }
+
+    # Lines keep their order, speaker, Korean text, and translation; the
+    # `english:` key normalizes to `translation` like a reading's does.
+    assert dialogue.lines == [
+             %{
+               "speaker" => "minsu",
+               "korean" => "안녕하세요! 사과를 드릴까요?",
+               "translation" => "Hello! Shall I offer you an apple?"
+             },
+             %{
+               "speaker" => "yejsl",
+               "korean" => "네, 주세요.",
+               "translation" => "Yes, please."
+             }
+           ]
+  end
+
+  @tag :tmp_dir
+  test "re-importing unchanged dialogues writes nothing", %{tmp_dir: dir} do
+    write_packs(dir, %{"daily_life.yml" => @dialogue_pack})
+    assert {:ok, _} = Importer.import_dir(dir)
+
+    assert {:ok, stats} = Importer.import_dir(dir)
+    assert stats.dialogues == %{created: 0, updated: 0, unchanged: 1, retired: 0}
+  end
+
+  @tag :tmp_dir
+  test "updates changed dialogues and retires removed ones, keeping their ids", %{tmp_dir: dir} do
+    write_packs(dir, %{"daily_life.yml" => @dialogue_pack})
+    assert {:ok, _} = Importer.import_dir(dir)
+    original = Repo.get_by!(Dialogue, slug: "at-the-market")
+
+    updated_pack = """
+    deck:
+      slug: daily-life
+      title: Daily Life
+      kind: vocab
+    items:
+      - korean: 사과
+        meaning: apple
+    dialogues:
+      - slug: at-the-market
+        title: My Market Trip
+        speakers:
+          minsu:
+            name: 민수
+            voice: ko-KR-Wavenet-A
+        lines:
+          - speaker: minsu
+            korean: 안녕하세요.
+    """
+
+    write_packs(dir, %{"daily_life.yml" => updated_pack})
+    assert {:ok, stats} = Importer.import_dir(dir)
+    assert stats.dialogues == %{created: 0, updated: 1, unchanged: 0, retired: 0}
+
+    updated = Repo.get_by!(Dialogue, slug: "at-the-market")
+    assert updated.id == original.id
+    assert updated.title == "My Market Trip"
+    refute updated.retired
+  end
+
+  @tag :tmp_dir
+  test "rejects duplicate dialogue slugs across different packs", %{tmp_dir: dir} do
+    pack1 = """
+    deck:
+      slug: pack-one
+      title: Pack One
+      kind: vocab
+    dialogues:
+      - slug: shared-dialogue
+        title: Dialogue One
+        speakers:
+          minsu:
+            name: 민수
+            voice: ko-KR-Wavenet-A
+        lines:
+          - speaker: minsu
+            korean: 안녕하세요.
+    """
+
+    pack2 = """
+    deck:
+      slug: pack-two
+      title: Pack Two
+      kind: vocab
+    dialogues:
+      - slug: shared-dialogue
+        title: Dialogue Two
+        speakers:
+          minsu:
+            name: 민수
+            voice: ko-KR-Wavenet-A
+        lines:
+          - speaker: minsu
+            korean: 반갑습니다.
+    """
+
+    write_packs(dir, %{"pack1.yml" => pack1, "pack2.yml" => pack2})
+    assert {:error, errors} = Importer.import_dir(dir)
+
+    assert ~s[duplicate dialogue slug "shared-dialogue"] in errors
+  end
+
+  @tag :tmp_dir
+  test "rejects a dialogue without lines", %{tmp_dir: dir} do
+    pack = """
+    deck:
+      slug: daily-life
+      title: Daily Life
+      kind: vocab
+    dialogues:
+      - slug: no-lines
+        title: No Lines
+        speakers:
+          minsu:
+            name: 민수
+            voice: ko-KR-Wavenet-A
+    """
+
+    write_packs(dir, %{"daily_life.yml" => pack})
+    assert {:error, errors} = Importer.import_dir(dir)
+    assert "daily_life.yml: dialogue 1 (no-lines): needs at least one line" in errors
+  end
+
+  @tag :tmp_dir
+  test "rejects a dialogue without speakers", %{tmp_dir: dir} do
+    pack = """
+    deck:
+      slug: daily-life
+      title: Daily Life
+      kind: vocab
+    dialogues:
+      - slug: no-speakers
+        title: No Speakers
+        lines:
+          - speaker: minsu
+            korean: 안녕하세요.
+    """
+
+    write_packs(dir, %{"daily_life.yml" => pack})
+    assert {:error, errors} = Importer.import_dir(dir)
+
+    assert "daily_life.yml: dialogue 1 (no-speakers): needs a `speakers:` mapping each line's speaker names" in errors
+  end
+
+  @tag :tmp_dir
+  test "rejects unknown keys in dialogue definition", %{tmp_dir: dir} do
+    pack = """
+    deck:
+      slug: daily-life
+      title: Daily Life
+      kind: vocab
+    dialogues:
+      - slug: valid-slug
+        title: Valid Title
+        unknown_key: invalid
+        speakers:
+          minsu:
+            name: 민수
+            voice: ko-KR-Wavenet-A
+        lines:
+          - speaker: minsu
+            korean: 안녕하세요.
+    """
+
+    write_packs(dir, %{"daily_life.yml" => pack})
+    assert {:error, errors} = Importer.import_dir(dir)
+    assert "daily_life.yml: dialogue 1 (valid-slug): unknown keys unknown_key" in errors
+  end
+
+  @tag :tmp_dir
+  test "rejects a line whose speaker is not declared in speakers", %{tmp_dir: dir} do
+    pack = """
+    deck:
+      slug: daily-life
+      title: Daily Life
+      kind: vocab
+    dialogues:
+      - slug: undeclared
+        title: Undeclared
+        speakers:
+          minsu:
+            name: 민수
+            voice: ko-KR-Wavenet-A
+        lines:
+          - speaker: minsu
+            korean: 안녕하세요.
+          - speaker: yejsl
+            korean: 반갑습니다.
+    """
+
+    write_packs(dir, %{"daily_life.yml" => pack})
+    assert {:error, errors} = Importer.import_dir(dir)
+
+    assert "daily_life.yml: dialogue 1 (undeclared): lines speaker \"yejsl\" is not declared in speakers" in errors
+  end
+
+  @tag :tmp_dir
+  test "rejects a speaker without a name or voice", %{tmp_dir: dir} do
+    pack = """
+    deck:
+      slug: daily-life
+      title: Daily Life
+      kind: vocab
+    dialogues:
+      - slug: voiceless
+        title: Voiceless
+        speakers:
+          minsu:
+            name: 민수
+        lines:
+          - speaker: minsu
+            korean: 안녕하세요.
+    """
+
+    write_packs(dir, %{"daily_life.yml" => pack})
+    assert {:error, errors} = Importer.import_dir(dir)
+
+    assert "daily_life.yml: dialogue 1 (voiceless): speakers each speaker must be a map with non-empty `name` and `voice`" in errors
+  end
+
+  @tag :tmp_dir
+  test "rejects a pack when dialogues is not a list", %{tmp_dir: dir} do
+    pack = """
+    deck:
+      slug: daily-life
+      title: Daily Life
+      kind: vocab
+    dialogues: "not-a-list"
+    """
+
+    write_packs(dir, %{"daily_life.yml" => pack})
+    assert {:error, errors} = Importer.import_dir(dir)
+    assert "daily_life.yml: `dialogues` must be a list" in errors
+  end
+
+  @dialogue_dependency_pack """
+  deck:
+    slug: food
+    title: Food
+    kind: vocab
+    position: 1
+  defaults:
+    kind: word
+  items:
+    - korean: 사과
+      meaning: apple
+    - korean: 계란
+      meaning: egg
+  grammar:
+    - slug: ieyo
+      title: 이에요 / 예요
+      pattern: N + 이에요/예요
+      explanation: |
+        Marking a noun as a statement.
+      examples:
+        - korean: 학생이에요.
+          meaning: I am a student.
+          cloze: 이에요
+  dialogues:
+    - slug: buying-eggs
+      title: Buying Eggs
+      speakers:
+        minsu:
+          name: 민수
+          voice: ko-KR-Wavenet-A
+      lines:
+        - speaker: minsu
+          korean: 사과와 계란을 주세요.
+      dependencies:
+        items:
+          - 사과
+          - food/계란
+        grammar_points:
+          - ieyo
+  """
+
+  @tag :tmp_dir
+  test "imports dialogue dependencies, resolving item and grammar references", %{
+    tmp_dir: dir
+  } do
+    write_packs(dir, %{"food.yml" => @dialogue_dependency_pack})
+
+    assert {:ok, _stats} = Importer.import_dir(dir)
+
+    dialogue = Repo.get_by!(Dialogue, slug: "buying-eggs")
+    apple = Repo.get_by!(Item, source_key: "food/사과")
+    egg = Repo.get_by!(Item, source_key: "food/계란")
+    point = Repo.get_by!(GrammarPoint, slug: "ieyo")
+
+    item_deps =
+      Repo.all(
+        from d in DialogueItemDependency,
+          where: d.dialogue_id == ^dialogue.id,
+          order_by: [asc: d.item_id]
+      )
+
+    assert item_deps |> Enum.map(& &1.item_id) |> Enum.sort() == Enum.sort([apple.id, egg.id])
+
+    grammar_deps =
+      Repo.all(from d in DialogueGrammarDependency, where: d.dialogue_id == ^dialogue.id)
+
+    assert Enum.map(grammar_deps, & &1.grammar_point_id) == [point.id]
+  end
+
+  @tag :tmp_dir
+  test "syncs dialogue dependencies when the pack changes", %{tmp_dir: dir} do
+    write_packs(dir, %{"food.yml" => @dialogue_dependency_pack})
+    assert {:ok, _} = Importer.import_dir(dir)
+
+    dialogue = Repo.get_by!(Dialogue, slug: "buying-eggs")
+    apple = Repo.get_by!(Item, source_key: "food/사과")
+    egg = Repo.get_by!(Item, source_key: "food/계란")
+
+    # 사과 drops out, 계란 stays, and the grammar dependency is removed.
+    updated_pack = """
+    deck:
+      slug: food
+      title: Food
+      kind: vocab
+      position: 1
+    defaults:
+      kind: word
+    items:
+      - korean: 사과
+        meaning: apple
+      - korean: 계란
+        meaning: egg
+    grammar:
+      - slug: ieyo
+        title: 이에요 / 예요
+        pattern: N + 이에요/예요
+        explanation: |
+          Marking a noun as a statement.
+        examples:
+          - korean: 학생이에요.
+            meaning: I am a student.
+            cloze: 이에요
+    dialogues:
+      - slug: buying-eggs
+        title: Buying Eggs
+        speakers:
+          minsu:
+            name: 민수
+            voice: ko-KR-Wavenet-A
+        lines:
+          - speaker: minsu
+            korean: 사과와 계란을 주세요.
+        dependencies:
+          items:
+            - food/계란
+    """
+
+    write_packs(dir, %{"food.yml" => updated_pack})
+    assert {:ok, _} = Importer.import_dir(dir)
+
+    item_deps = Repo.all(from d in DialogueItemDependency, where: d.dialogue_id == ^dialogue.id)
+    assert Enum.map(item_deps, & &1.item_id) == [egg.id]
+    refute apple.id in Enum.map(item_deps, & &1.item_id)
+
+    assert Repo.all(from d in DialogueGrammarDependency, where: d.dialogue_id == ^dialogue.id) ==
+             []
+  end
+
+  @tag :tmp_dir
+  test "removes dependency rows when a dialogue leaves the packs", %{tmp_dir: dir} do
+    write_packs(dir, %{"food.yml" => @dialogue_dependency_pack})
+    assert {:ok, _} = Importer.import_dir(dir)
+
+    dialogue = Repo.get_by!(Dialogue, slug: "buying-eggs")
+
+    assert Repo.all(from d in DialogueItemDependency, where: d.dialogue_id == ^dialogue.id) != []
+
+    # The same deck without the dialogue: it is retired, not deleted.
+    pack_without_dialogue = """
+    deck:
+      slug: food
+      title: Food
+      kind: vocab
+      position: 1
+    defaults:
+      kind: word
+    items:
+      - korean: 사과
+        meaning: apple
+      - korean: 계란
+        meaning: egg
+    grammar:
+      - slug: ieyo
+        title: 이에요 / 예요
+        pattern: N + 이에요/예요
+        explanation: |
+          Marking a noun as a statement.
+        examples:
+          - korean: 학생이에요.
+            meaning: I am a student.
+            cloze: 이에요
+    """
+
+    write_packs(dir, %{"food.yml" => pack_without_dialogue})
+    assert {:ok, stats} = Importer.import_dir(dir)
+    assert stats.dialogues == %{created: 0, updated: 0, unchanged: 0, retired: 1}
+
+    retired = Repo.get_by!(Dialogue, slug: "buying-eggs")
+    assert retired.retired
+
+    assert Repo.all(from d in DialogueItemDependency, where: d.dialogue_id == ^dialogue.id) == []
+
+    assert Repo.all(from d in DialogueGrammarDependency, where: d.dialogue_id == ^dialogue.id) ==
+             []
+  end
+
+  @tag :tmp_dir
+  test "rejects a dialogue dependency that names nothing in any pack", %{tmp_dir: dir} do
+    pack = """
+    deck:
+      slug: food
+      title: Food
+      kind: vocab
+    defaults:
+      kind: word
+    items:
+      - korean: 사과
+        meaning: apple
+    dialogues:
+      - slug: buying-eggs
+        title: Buying Eggs
+        speakers:
+          minsu:
+            name: 민수
+            voice: ko-KR-Wavenet-A
+        lines:
+          - speaker: minsu
+            korean: 사과를 주세요.
+        dependencies:
+          items:
+            - 없는_단어
+    """
+
+    write_packs(dir, %{"food.yml" => pack})
+    assert {:error, errors} = Importer.import_dir(dir)
+
+    assert ~s[food.yml: dialogue 1 (buying-eggs): dependency item "없는_단어" is not an item in any pack] in errors
   end
 end

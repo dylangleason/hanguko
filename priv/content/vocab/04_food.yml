@@ -103,3 +103,48 @@ readings:
         translation: Today I go to the market. At the market, there are many delicious fruits and fresh vegetables.
       - korean: 사과와 계란, 그리고 우유를 삽니다. 집에서 맛있는 음식을 요리합니다.
         translation: I buy apples, eggs, and milk. I cook delicious food at home.
+
+dialogues:
+  - slug: at-the-market
+    title: At the Market
+    title_ko: 시장에 가서
+    # The conversation uses these items and grammar points; the dialogue
+    # unlocks once the learner has reached the Learned State for all of them.
+    dependencies:
+      items:
+        - 과일
+        - 사과
+        - 계란
+        - 우유
+      grammar_points:
+        - object-eul-reul
+        - request-euseyo
+    # The Voice Mapping: each speaker's display name and the voice their
+    # lines are generated with, so batch audio speaks the conversation in
+    # alternating personas.
+    speakers:
+      minsu:
+        name: 민수
+        voice: ko-KR-Wavenet-A
+      yejsl:
+        name: 예슬
+        voice: ko-KR-Wavenet-B
+    lines:
+      - speaker: minsu
+        korean: 안녕하세요! 과일을 드릴까요?
+        translation: Hello! Shall I offer you some fruit?
+      - speaker: yejsl
+        korean: 네, 사과 한 킬 주세요.
+        translation: Yes, please give me one kilo of apples.
+      - speaker: minsu
+        korean: 여기 있습니다. 뭘 더 드릴까요?
+        translation: Here you are. What else shall I give you?
+      - speaker: yejsl
+        korean: 계란하고 우유도 주세요.
+        translation: Eggs and milk too, please.
+      - speaker: minsu
+        korean: 네, 알겠습니다. 여기 계란하고 우유입니다.
+        translation: Very well. Here are your eggs and milk.
+      - speaker: yejsl
+        korean: 감사합니다!
+        translation: Thank you!

@@ -1,19 +1,24 @@
 defmodule Hanguko.Progress.Queries do
   @moduledoc """
   The queries behind `Hanguko.Progress`: aggregate history built on
-  `Hanguko.SRS.Queries`, reading completions, and the unlock state of
-  readings built on their dependency junctions.
+  `Hanguko.SRS.Queries`, reading and dialogue completions, and the unlock state
+  of readings and dialogues built on their dependency junctions.
 
   Days are study days, grouped in the database with
   `Hanguko.SRS.Day.study_day/3`. `day` is a `{timezone, rollover_hour}`
   tuple. Queries name their bindings (`:reading_completion`,
-  `:reading_item_dependency`, `:reading_grammar_dependency`) so narrowing
-  functions can chain onto any query that has the binding they need.
+  `:reading_item_dependency`, `:reading_grammar_dependency`,
+  `:dialogue_completion`, `:dialogue_item_dependency`,
+  `:dialogue_grammar_dependency`) so narrowing functions can chain onto any
+  query that has the binding they need.
   """
   import Ecto.Query, warn: false
   import Hanguko.SRS.Day, only: [study_day: 3]
 
   alias Hanguko.Content.{
+    Dialogue,
+    DialogueGrammarDependency,
+    DialogueItemDependency,
     GrammarProgress,
     Reading,
     ReadingGrammarDependency,
@@ -21,7 +26,7 @@ defmodule Hanguko.Progress.Queries do
   }
 
   alias Hanguko.Content.Queries, as: ContentQueries
-  alias Hanguko.Progress.ReadingCompletion
+  alias Hanguko.Progress.{DialogueCompletion, ReadingCompletion}
   alias Hanguko.SRS.Card
   alias Hanguko.SRS.Queries, as: SRSQueries
 
@@ -243,5 +248,146 @@ defmodule Hanguko.Progress.Queries do
   defp unmet_grammar_dependency_reading_ids(user_id) do
     from [reading_grammar_dependency: g] in unmet_grammar_dependency_rows(user_id),
       select: g.reading_id
+  end
+
+  ## Dialogue Completions
+
+  @doc """
+  Returns a query for `user_id`'s completion of the dialogue with
+  `dialogue_id`, if any.
+  """
+  def dialogue_completion(user_id, dialogue_id) do
+    from dc in DialogueCompletion,
+      as: :dialogue_completion,
+      where: dc.user_id == ^user_id and dc.dialogue_id == ^dialogue_id
+  end
+
+  @doc """
+  Returns a query selecting the dialogue IDs of `user_id`'s completed
+  dialogues.
+  """
+  def completed_dialogue_ids(user_id) do
+    from dc in DialogueCompletion,
+      as: :dialogue_completion,
+      where: dc.user_id == ^user_id,
+      select: dc.dialogue_id
+  end
+
+  ## Dialogue unlocks
+
+  # The same Learned State joins as the readings' above, over the dialogues'
+  # junction tables: a dependency is unmet while its item has no card of the
+  # user's in `review` or `relearning` state, or its grammar point has no
+  # `grammar_progress` row. A `nil` user id is an anonymous visitor, who has
+  # learned nothing, so every dependency is unmet and the learned-state joins
+  # drop away.
+  defp unmet_dialogue_item_dependency_rows(nil) do
+    from d in DialogueItemDependency,
+      as: :dialogue_item_dependency,
+      join: i in assoc(d, :item),
+      as: :item
+  end
+
+  defp unmet_dialogue_item_dependency_rows(user_id) do
+    from d in DialogueItemDependency,
+      as: :dialogue_item_dependency,
+      join: i in assoc(d, :item),
+      as: :item,
+      left_join: c in Card,
+      on: c.item_id == i.id and c.user_id == ^user_id and c.state in ^@learned_states,
+      where: is_nil(c.id)
+  end
+
+  defp unmet_dialogue_grammar_dependency_rows(nil) do
+    from g in DialogueGrammarDependency,
+      as: :dialogue_grammar_dependency,
+      join: p in assoc(g, :grammar_point),
+      as: :grammar_point
+  end
+
+  defp unmet_dialogue_grammar_dependency_rows(user_id) do
+    from g in DialogueGrammarDependency,
+      as: :dialogue_grammar_dependency,
+      join: p in assoc(g, :grammar_point),
+      as: :grammar_point,
+      left_join: gp in GrammarProgress,
+      on: gp.grammar_point_id == g.grammar_point_id and gp.user_id == ^user_id,
+      where: is_nil(gp.id)
+  end
+
+  @doc """
+  `{dialogue_id, %Item{}}` pairs for the vocabulary dependencies of the
+  dialogues with ids in `dialogue_ids` that `user_id` has not reached the
+  Learned State for: the item has no card of theirs in `review` or
+  `relearning` state.
+
+  A `nil` user id is an anonymous visitor, who has learned nothing, so every
+  dependency is unmet.
+  """
+  def unmet_dialogue_item_dependencies(user_id, dialogue_ids) do
+    from [dialogue_item_dependency: d, item: i] in unmet_dialogue_item_dependency_rows(user_id),
+      where: d.dialogue_id in ^dialogue_ids,
+      select: {d.dialogue_id, i}
+  end
+
+  @doc """
+  `{dialogue_id, %GrammarPoint{}}` pairs for the grammar dependencies of the
+  dialogues with ids in `dialogue_ids` that `user_id` has not reached the
+  Learned State for: no `grammar_progress` row exists for the point.
+
+  A `nil` user id is an anonymous visitor, who has learned nothing, so every
+  dependency is unmet.
+  """
+  def unmet_dialogue_grammar_dependencies(user_id, dialogue_ids) do
+    from [dialogue_grammar_dependency: g, grammar_point: p] in unmet_dialogue_grammar_dependency_rows(
+           user_id
+         ),
+         where: g.dialogue_id in ^dialogue_ids,
+         select: {g.dialogue_id, p}
+  end
+
+  @doc """
+  The dialogues `user_id` is ready to read: active dialogues in active decks
+  whose dependencies have all reached the Learned State — no unmet item or
+  grammar dependency — and that they have not completed. In curriculum
+  order, deck by deck, then by the dialogue's own position, with the deck
+  preloaded.
+
+  A `nil` user id is an anonymous visitor: they have completed nothing and
+  have learned nothing, so only dependency-free dialogues are offered.
+  """
+  def ready_to_read_dialogues(user_id) do
+    base =
+      from d in Dialogue,
+        as: :dialogue,
+        join: deck in assoc(d, :deck),
+        as: :deck,
+        where: not d.retired and not deck.retired,
+        where: d.id not in subquery(unmet_dialogue_item_dependency_ids(user_id)),
+        where: d.id not in subquery(unmet_dialogue_grammar_dependency_ids(user_id)),
+        preload: [:deck]
+
+    base =
+      if user_id do
+        where(base, [dialogue: d], d.id not in subquery(completed_dialogue_ids(user_id)))
+      else
+        base
+      end
+
+    base
+    |> ContentQueries.in_curriculum_order()
+    |> order_by([dialogue: d, deck: deck], [d.level, d.position, d.id])
+  end
+
+  # The dialogues with at least one unmet dependency, as subqueries for
+  # `ready_to_read_dialogues/1`, over the same joins as the pair queries above.
+  defp unmet_dialogue_item_dependency_ids(user_id) do
+    from [dialogue_item_dependency: d] in unmet_dialogue_item_dependency_rows(user_id),
+      select: d.dialogue_id
+  end
+
+  defp unmet_dialogue_grammar_dependency_ids(user_id) do
+    from [dialogue_grammar_dependency: g] in unmet_dialogue_grammar_dependency_rows(user_id),
+      select: g.dialogue_id
   end
 end

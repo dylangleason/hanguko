@@ -83,6 +83,30 @@ defmodule Mix.Tasks.Hanguko.Audio.GenerateTest do
       refute_received {Fake, :synthesize, "ㅐ", _}
     end
 
+    test "generates a clip for every dialogue line in its speaker's voice" do
+      deck = deck_fixture()
+
+      dialogue_fixture(deck,
+        slug: "market-chat",
+        speakers: %{
+          "minsu" => %{"name" => "민수", "voice" => "voice-a"},
+          "yejsl" => %{"name" => "예슬", "voice" => "voice-b"}
+        },
+        lines: [
+          %{"speaker" => "minsu", "korean" => "안녕하세요!", "translation" => nil},
+          %{"speaker" => "yejsl", "korean" => "반갑습니다.", "translation" => nil}
+        ]
+      )
+
+      Generate.run([])
+
+      # Each line is spoken by the voice its speaker's Voice Mapping declares,
+      # not the configured default.
+      assert_received {Fake, :synthesize, "안녕하세요!", "voice-a"}
+      assert_received {Fake, :synthesize, "반갑습니다.", "voice-b"}
+      refute_received {Fake, :synthesize, "안녕하세요!", "test-voice"}
+    end
+
     test "raises when audio is disabled" do
       put_audio_env(:provider, nil)
 
