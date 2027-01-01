@@ -503,17 +503,14 @@ defmodule Hanguko.Content.Importer.Validator do
   defp normalize_speaker(_other), do: %{"name" => nil, "voice" => nil}
 
   defp normalize_lines(lines, label) when is_list(lines) do
-    {normalized, errors} =
+    built =
       lines
       |> Enum.with_index(1)
       |> Enum.map(fn {line, index} ->
         normalize_line(line, "#{label} line #{index}")
       end)
-      |> Enum.reduce({[], []}, fn {line, line_errors}, {acc_lines, acc_errors} ->
-        {[line | acc_lines], acc_errors ++ line_errors}
-      end)
 
-    {Enum.reverse(normalized), errors}
+    {Enum.map(built, &elem(&1, 0)), Enum.flat_map(built, &elem(&1, 1))}
   end
 
   defp normalize_lines(_other, label), do: {[], ["#{label}: lines must be a list"]}

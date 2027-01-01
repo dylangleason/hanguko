@@ -1,11 +1,11 @@
 defmodule HangukoWeb.Live.PerUserAction do
   @moduledoc """
   Support for the per-user actions that public pages offer — enrolling in a
-  deck, marking a grammar point learned, marking a reading complete. Those
-  pages send anonymous visitors to the log-in page rather than failing (see
-  "Web layer" in `guides/architecture.md`); this module gives that redirect,
-  and the deck enrol/unenrol toggle that rides along with it, one definition
-  instead of one per page.
+  deck, marking a grammar point learned, marking a reading or dialogue
+  complete. Those pages send anonymous visitors to the log-in page rather than
+  failing (see "Web layer" in `guides/architecture.md`); this module gives
+  that redirect, and the deck enrol/unenrol toggle that rides along with it,
+  one definition instead of one per page.
   """
 
   use HangukoWeb, :verified_routes

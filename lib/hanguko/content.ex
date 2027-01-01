@@ -211,8 +211,8 @@ defmodule Hanguko.Content do
   def dialogue_speech_entries do
     for dialogue <- Queries.active_dialogues() |> Repo.all(),
         line <- dialogue.lines,
-        korean when is_binary(korean) <- [line["korean"]],
-        do: {korean, line_opts(dialogue.speakers, line["speaker"])}
+        is_binary(line["korean"]),
+        do: {line["korean"], line_opts(dialogue.speakers, line["speaker"])}
   end
 
   defp line_opts(speakers, speaker) do

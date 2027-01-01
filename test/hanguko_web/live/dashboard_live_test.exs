@@ -140,7 +140,7 @@ defmodule HangukoWeb.DashboardLiveTest do
       {:ok, view, _html} = live(conn, ~p"/dashboard")
 
       assert has_element?(view, "#ready-to-read")
-      assert has_element?(view, "#no-ready-readings")
+      assert has_element?(view, "#no-ready-material")
     end
 
     test "remembers the browser's time zone", %{conn: conn, user: user} do

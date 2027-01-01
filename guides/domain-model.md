@@ -139,8 +139,8 @@ conversation between multiple speakers, belonging to a deck.
 
 **Invariants:** every line's `speaker` must be declared in `speakers`, and
 every speaker declares a non-empty `name` and `voice`. The changeset rejects
-either rule being broken, so batch audio generation always has a voice to
-speak each line with.
+either rule being broken, so every row the importer writes gives batch audio
+generation a voice to speak each line with.
 
 ### `dialogue_item_dependencies` and `dialogue_grammar_dependencies`
 

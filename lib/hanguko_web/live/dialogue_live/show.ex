@@ -11,10 +11,16 @@ defmodule HangukoWeb.DialogueLive.Show do
   The conversation is rendered line by line, each line wearing its speaker's
   badge — a persona-colored chip naming the speaker — so turn-taking is easy
   to follow. Every line carries a speak button playing the clip pre-generated
-  for that line's text in that speaker's Voice Mapping voice; a line whose
-  clip is not stored yet falls back to the browser's own speech, like any
-  other text without a clip. Clips are looked up once per distinct speaker
-  voice on mount, since a clip's key includes the voice.
+  for that line's text in that speaker's Voice Mapping voice; clips are looked
+  up once per distinct speaker voice on mount, since a clip's key includes the
+  voice.
+
+  A line whose clip is not stored yet falls back to the browser's own speech,
+  deliberately skipping the server-synthesis step other pages offer: on-demand
+  synthesis speaks with the configured default voice, not the speaker's
+  persona, and a clip recorded under the wrong voice is one this page would
+  never look up. Dialogue audio is pre-rendered by `mix hanguko.audio.generate`
+  after every content import.
 
   English translations start hidden so the dialogue can be self-tested
   before translation aids are revealed; one global toggle reveals or hides

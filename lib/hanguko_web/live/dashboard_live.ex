@@ -86,7 +86,7 @@ defmodule HangukoWeb.DashboardLive do
 
         <%= if @ready_items == [] do %>
           <p
-            id="no-ready-readings"
+            id="no-ready-material"
             class="mt-3 rounded-box border border-dashed border-base-300 px-6 py-8 text-center text-sm text-base-content/60"
           >
             Nothing ready to read yet. Dialogues and readings unlock as you learn
@@ -209,12 +209,13 @@ defmodule HangukoWeb.DashboardLive do
 
   # The panel lists dialogues and readings alike, so each is normalized to
   # what the list renders — a kind, a title, its deck and level, and the path
-  # to study it — and the two lists are concatenated, readings first.
+  # to study it — and the two lists are concatenated, readings first. The
+  # kind is the same string the completion components take as `:kind`.
   defp ready_items(scope) do
     readings =
       for reading <- Progress.ready_to_read(scope) do
         %{
-          kind: :reading,
+          kind: "reading",
           id: reading.id,
           slug: reading.slug,
           title: reading.title,
@@ -228,7 +229,7 @@ defmodule HangukoWeb.DashboardLive do
     dialogues =
       for dialogue <- Progress.ready_to_read_dialogues(scope) do
         %{
-          kind: :dialogue,
+          kind: "dialogue",
           id: dialogue.id,
           slug: dialogue.slug,
           title: dialogue.title,

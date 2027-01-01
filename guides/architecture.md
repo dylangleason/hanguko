@@ -384,7 +384,7 @@ manifest.
   have titles, paragraphs, lines, and speakers with voices.
 * **LiveViews** are tested through `Phoenix.LiveViewTest` at the level a user
   experiences: flip, rate, undo, enrol, mark a lesson learned, mark a reading
-  complete.
+  or dialogue complete.
 
 ## What comes next
 
