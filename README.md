@@ -67,9 +67,9 @@ The importer validates every pack before writing anything, reports errors
 with the file and item they came from, and is idempotent: re-running it with
 no edits changes no rows. Content that disappears from the packs is marked
 retired rather than deleted, so review history survives an edit. The pack
-format — the keys a deck, item, grammar point, and reading take, and how an item keeps
-its identity when its text is corrected — is documented in
-`Hanguko.Content.Importer`.
+format — the keys a deck, item, grammar point, reading, and dialogue take,
+and how an item keeps its identity when its text is corrected — is documented
+in `Hanguko.Content.Importer`.
 
 ## Installing on a phone
 

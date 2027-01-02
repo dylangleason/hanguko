@@ -1,13 +1,15 @@
 defmodule Hanguko.ContentFixtures do
   @moduledoc """
   Test helpers for creating decks, items, readings, reading dependencies,
-  and reading completions directly, without YAML packs.
+  reading completions, dialogues, dialogue dependencies, and dialogue
+  completions directly, without YAML packs.
   """
 
   alias Hanguko.Repo
-  alias Hanguko.Content.{Deck, GrammarPoint, Item, Reading}
+  alias Hanguko.Content.{Deck, Dialogue, GrammarPoint, Item, Reading}
+  alias Hanguko.Content.{DialogueGrammarDependency, DialogueItemDependency}
   alias Hanguko.Content.{ReadingGrammarDependency, ReadingItemDependency}
-  alias Hanguko.Progress.ReadingCompletion
+  alias Hanguko.Progress.{DialogueCompletion, ReadingCompletion}
 
   def deck_fixture(attrs \\ %{}) do
     n = System.unique_integer([:positive])
@@ -121,6 +123,65 @@ defmodule Hanguko.ContentFixtures do
 
     %ReadingCompletion{user_id: user.id, reading_id: reading.id}
     |> ReadingCompletion.changeset(attrs)
+    |> Repo.insert!()
+  end
+
+  @doc """
+  A two-speaker dialogue, the way a pack's `dialogues:` builds one: each
+  speaker declares a display name and the voice their lines are spoken with.
+  """
+  def dialogue_fixture(%Deck{} = deck, attrs \\ %{}) do
+    n = System.unique_integer([:positive])
+
+    attrs =
+      Enum.into(attrs, %{
+        slug: "dialogue-#{n}",
+        title: "Dialogue #{n}",
+        title_ko: "대화 #{n}",
+        level: 1,
+        position: n,
+        speakers: %{
+          "minsu" => %{"name" => "민수", "voice" => "voice-a"},
+          "yeseul" => %{"name" => "예슬", "voice" => "voice-b"}
+        },
+        lines: [
+          %{"speaker" => "minsu", "korean" => "안녕하세요!", "translation" => "Hello!"},
+          %{"speaker" => "yeseul", "korean" => "반갑습니다.", "translation" => "Nice to meet you."}
+        ]
+      })
+
+    %Dialogue{deck_id: deck.id}
+    |> Dialogue.import_changeset(attrs)
+    |> Repo.insert!()
+  end
+
+  @doc """
+  Declares `item` as a vocabulary dependency of `dialogue`, the way the
+  importer would after resolving a pack's `dependencies: items:`.
+  """
+  def dialogue_item_dependency_fixture(%Dialogue{} = dialogue, %Item{} = item) do
+    %DialogueItemDependency{dialogue_id: dialogue.id, item_id: item.id}
+    |> Repo.insert!()
+  end
+
+  @doc """
+  Declares `point` as a grammar dependency of `dialogue`, the way the
+  importer would after resolving a pack's `dependencies: grammar_points:`.
+  """
+  def dialogue_grammar_dependency_fixture(%Dialogue{} = dialogue, %GrammarPoint{} = point) do
+    %DialogueGrammarDependency{dialogue_id: dialogue.id, grammar_point_id: point.id}
+    |> Repo.insert!()
+  end
+
+  def dialogue_completion_fixture(
+        %Hanguko.Accounts.User{} = user,
+        %Dialogue{} = dialogue,
+        attrs \\ %{}
+      ) do
+    attrs = Enum.into(attrs, %{completed_at: DateTime.utc_now(:second)})
+
+    %DialogueCompletion{user_id: user.id, dialogue_id: dialogue.id}
+    |> DialogueCompletion.changeset(attrs)
     |> Repo.insert!()
   end
 end

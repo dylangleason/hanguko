@@ -5,13 +5,17 @@ defmodule Hanguko.Content.Queries do
 
   Functions here build `Ecto.Query` structs and never touch the database; the
   caller decides what to run, and inside which transaction. Queries name
-  their bindings (`:deck`, `:item`, `:grammar_point`, `:reading`) so the narrowing
-  functions can be chained onto any query that has the binding they need.
+  their bindings (`:deck`, `:item`, `:grammar_point`, `:reading`,
+  `:dialogue`) so the narrowing functions can be chained onto any query that
+  has the binding they need.
   """
   import Ecto.Query, warn: false
 
   alias Hanguko.Content.{
     Deck,
+    Dialogue,
+    DialogueGrammarDependency,
+    DialogueItemDependency,
     GrammarPoint,
     GrammarProgress,
     Item,
@@ -165,9 +169,26 @@ defmodule Hanguko.Content.Queries do
     where(query, [reading: r], r.slug == ^slug)
   end
 
-  @doc "Preloads a reading's deck."
+  @doc "Preloads a reading's or a dialogue's deck."
   def with_deck(query) do
     preload(query, [:deck])
+  end
+
+  ## Dialogues
+
+  @doc "Dialogues that haven't been retired, in position order."
+  def active_dialogues do
+    from d in Dialogue, as: :dialogue, where: not d.retired, order_by: [d.position, d.id]
+  end
+
+  @doc "Narrows a query with a `:dialogue` binding to dialogues belonging to `deck_id`."
+  def dialogues_for_deck(query, deck_id) do
+    where(query, [dialogue: d], d.deck_id == ^deck_id)
+  end
+
+  @doc "Narrows a query with a `:dialogue` binding to the dialogue with `slug`."
+  def dialogue_by_slug(query, slug) do
+    where(query, [dialogue: d], d.slug == ^slug)
   end
 
   ## Importing
@@ -259,5 +280,69 @@ defmodule Hanguko.Content.Queries do
     from d in ReadingGrammarDependency,
       as: :reading_grammar_dependency,
       where: d.reading_id == ^reading_id and d.grammar_point_id in ^grammar_point_ids
+  end
+
+  @doc "All dialogues (including retired), for diffing against incoming content packs."
+  def all_dialogues, do: from(d in Dialogue, as: :dialogue)
+
+  @doc "Active dialogues whose slug isn't among `slugs`."
+  def missing_dialogues(slugs) do
+    from d in Dialogue, where: d.slug not in ^slugs and not d.retired
+  end
+
+  @doc """
+  Dependency junction rows of dialogues that have left the packs. The importer
+  removes them with the dialogues they gated: a retired dialogue gates nothing,
+  and a dialogue that returns declares its dependencies again.
+  """
+  def retired_dialogue_item_dependencies do
+    from d in DialogueItemDependency,
+      join: dlg in assoc(d, :dialogue),
+      as: :dialogue,
+      where: dlg.retired
+  end
+
+  @doc "As `retired_dialogue_item_dependencies/0`, for grammar dependencies."
+  def retired_dialogue_grammar_dependencies do
+    from d in DialogueGrammarDependency,
+      join: dlg in assoc(d, :dialogue),
+      as: :dialogue,
+      where: dlg.retired
+  end
+
+  @doc """
+  The item ids of a dialogue's current vocabulary dependency rows, which the
+  importer diffs the pack's declared dependencies against when syncing them.
+  """
+  def dialogue_item_dependency_ids(dialogue_id) do
+    from d in DialogueItemDependency,
+      as: :dialogue_item_dependency,
+      where: d.dialogue_id == ^dialogue_id,
+      select: d.item_id
+  end
+
+  @doc """
+  The vocabulary dependency junction rows of `dialogue_id` naming items among
+  `item_ids` — the rows the importer removes when a pack stops declaring them.
+  """
+  def stale_dialogue_item_dependencies(dialogue_id, item_ids) do
+    from d in DialogueItemDependency,
+      as: :dialogue_item_dependency,
+      where: d.dialogue_id == ^dialogue_id and d.item_id in ^item_ids
+  end
+
+  @doc "The grammar point ids of a dialogue's current grammar dependency rows."
+  def dialogue_grammar_dependency_ids(dialogue_id) do
+    from d in DialogueGrammarDependency,
+      as: :dialogue_grammar_dependency,
+      where: d.dialogue_id == ^dialogue_id,
+      select: d.grammar_point_id
+  end
+
+  @doc "As `stale_dialogue_item_dependencies/2`, for grammar dependencies."
+  def stale_dialogue_grammar_dependencies(dialogue_id, grammar_point_ids) do
+    from d in DialogueGrammarDependency,
+      as: :dialogue_grammar_dependency,
+      where: d.dialogue_id == ^dialogue_id and d.grammar_point_id in ^grammar_point_ids
   end
 end

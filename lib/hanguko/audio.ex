@@ -335,11 +335,17 @@ defmodule Hanguko.Audio do
   Returns the clips whose audio is no longer in storage, for
   `mix hanguko.audio.generate --verify` to repair.
 
-  Only clips matching the configured provider and voice are considered. A clip
-  recorded under another voice keys to audio this configuration cannot
-  reproduce (`clip_key/2` hashes the voice), so regenerating it would write
-  different speech at a path that claims to be the old one. Those clips are
-  left alone: they are stale, not broken.
+  Only clips matching the configured provider are considered. A clip recorded
+  under another provider keys to audio this configuration cannot reproduce
+  (`clip_key/2` hashes the provider), so regenerating it would write different
+  speech at a path that claims to be the old one. Those clips are left alone:
+  they are stale, not broken.
+
+  The voice does not exclude a clip: repair re-synthesizes each clip in the
+  voice it was recorded with - that voice is part of its key, and a dialogue
+  line's clip is keyed by its speaker's voice - so a voice-mapped clip whose
+  file vanished is repaired like any other, by
+  `Hanguko.Audio.Batch.repair/1`.
 
   One `c:Hanguko.Audio.Storage.exists?/1` call per clip, which is a stat per
   file on local storage. Fine for a few hundred clips run from a Mix task, and
@@ -349,17 +355,15 @@ defmodule Hanguko.Audio do
   answering "no orphans" for a subsystem that is switched off would be a lie;
   callers establish that audio is enabled before asking.
 
-  Takes the same `:provider`, `:voice` and `:storage` options as `clip_key/2`.
+  Takes the same `:provider` and `:storage` options as `clip_key/2`.
   """
   def orphaned_clips(opts \\ []) do
     provider = get_provider(opts) || raise "no audio provider is configured"
-    voice = get_voice(opts)
     storage = get_storage(opts)
 
     clips =
       Queries.clips()
       |> Queries.with_provider(provider.name())
-      |> Queries.with_voice(voice)
       |> Repo.all()
 
     for clip <- clips, not storage.exists?(clip.storage_path), do: clip

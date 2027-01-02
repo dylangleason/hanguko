@@ -4,6 +4,9 @@ A web application for learning Korean using spaced repetition and structured cur
 
 ## Language
 
+**Comprehension material**:
+The umbrella term for **Readings** and **Dialogues**: curriculum studied for comprehension rather than memorized as vocabulary. Each carries **Dependencies** that gate it and a **Completion** that records finishing it.
+
 **Dialogue**:
 A sequenced conversation between multiple speakers used for reading and listening comprehension, belonging to a **Deck**. It consists of individual lines, each with its own pre-generated audio clip and speaker **Voice Mapping**.
 _Avoid_: Conversation, script

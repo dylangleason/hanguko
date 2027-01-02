@@ -1,18 +1,19 @@
 defmodule HangukoWeb.DashboardLive do
   @moduledoc """
-  The logged-in home page: what's due today, per deck, the readings that
-  are ready to read, and a way in.
+  The logged-in home page: what's due today, per deck, the comprehension
+  material that is ready to read, and a way in.
 
-  "Ready to read" lists the readings whose dependencies are all in the
-  learner's Learned State and that they haven't completed yet (see
-  `Hanguko.Progress.ready_to_read/1`); it explains how readings unlock when
-  there are none.
+  "Ready to read" lists the dialogues and readings whose dependencies are all
+  in the learner's Learned State and that they haven't completed yet (see
+  `Hanguko.Progress.ready_to_read/1` and `ready_to_read_dialogues/1`); it
+  explains how the material unlocks when there is none.
   """
   use HangukoWeb, :live_view
 
   import HangukoWeb.StudyComponents, only: [limit_notice: 1]
 
   alias Hanguko.{Progress, SRS}
+  alias HangukoWeb.ComprehensionMaterial
 
   @impl true
   def render(assigns) do
@@ -84,53 +85,51 @@ defmodule HangukoWeb.DashboardLive do
       <section id="ready-to-read" class="mt-10">
         <h2 class="text-lg font-semibold">Ready to read</h2>
 
-        <%= if @ready_readings == [] do %>
-          <p
-            id="no-ready-readings"
-            class="mt-3 rounded-box border border-dashed border-base-300 px-6 py-8 text-center text-sm text-base-content/60"
-          >
-            Nothing ready to read yet. Readings unlock as you learn the vocabulary
-            and grammar they use.
-          </p>
-        <% else %>
+        <%= if @ready_items_count > 0 do %>
           <ul
-            id="ready-readings"
+            id="ready-items"
+            phx-update="stream"
             class="mt-3 divide-y divide-base-300 overflow-hidden rounded-box border border-base-300 bg-base-100"
           >
             <li
-              :for={reading <- @ready_readings}
-              id={"ready-reading-#{reading.id}"}
+              :for={{dom_id, item} <- @streams.ready_items}
+              id={dom_id}
               class="flex items-center gap-4 px-5 py-3.5"
             >
               <div class="min-w-0 flex-1">
-                <.link
-                  navigate={~p"/readings/#{reading.slug}"}
-                  class="font-medium hover:text-primary"
-                >
-                  {reading.title}
-                  <.korean :if={reading.title_ko} class="ml-1.5 text-sm text-base-content/50">
-                    ({reading.title_ko})
+                <.link navigate={item.path} class="font-medium hover:text-primary">
+                  {item.title}
+                  <.korean :if={item.title_ko} class="ml-1.5 text-sm text-base-content/50">
+                    ({item.title_ko})
                   </.korean>
                 </.link>
                 <p class="text-sm text-base-content/60">
                   <.link
-                    navigate={~p"/decks/#{reading.deck.slug}"}
+                    navigate={~p"/decks/#{item.deck.slug}"}
                     class="hover:text-primary hover:underline"
                   >
-                    {reading.deck.title}
+                    {item.deck.title}
                   </.link>
-                  · Level {reading.level}
+                  · Level {item.level}
                 </p>
               </div>
               <.link
-                navigate={~p"/readings/#{reading.slug}"}
-                id={"read-reading-#{reading.slug}"}
+                navigate={item.path}
+                id={"read-#{item.kind}-#{item.slug}"}
                 class="rounded-field px-3 py-1.5 text-sm font-medium text-primary transition hover:bg-primary/10"
               >
                 Read
               </.link>
             </li>
           </ul>
+        <% else %>
+          <p
+            id="no-ready-material"
+            class="mt-3 rounded-box border border-dashed border-base-300 px-6 py-8 text-center text-sm text-base-content/60"
+          >
+            Nothing ready to read yet. Dialogues and readings unlock as you learn
+            the vocabulary and grammar they use.
+          </p>
         <% end %>
       </section>
 
@@ -202,12 +201,54 @@ defmodule HangukoWeb.DashboardLive do
   @impl true
   def mount(_params, _session, socket) do
     %{current_scope: scope, settings: settings} = socket.assigns
+    ready_items = ready_items(scope)
 
     {:ok,
      socket
      |> assign(:page_title, "Today")
      |> assign(:summary, SRS.summary(scope, DateTime.utc_now(), settings: settings))
-     |> assign(:ready_readings, Progress.ready_to_read(scope))}
+     # The count rides along because streams cannot be counted or tested for
+     # emptiness; the list itself is a stream.
+     |> assign(:ready_items_count, length(ready_items))
+     |> stream_configure(:ready_items, dom_id: &"ready-#{&1.kind}-#{&1.id}")
+     |> stream(:ready_items, ready_items)}
+  end
+
+  # The panel lists dialogues and readings alike, so each is normalized to
+  # what the list renders — a kind, a title, its deck and level, and the path
+  # to study it, which `HangukoWeb.ComprehensionMaterial` names for the kind —
+  # and the two lists are concatenated, readings first. The kind is the same
+  # string the completion components take as `:kind`.
+  defp ready_items(scope) do
+    readings =
+      for reading <- Progress.ready_to_read(scope) do
+        %{
+          kind: "reading",
+          id: reading.id,
+          slug: reading.slug,
+          title: reading.title,
+          title_ko: reading.title_ko,
+          deck: reading.deck,
+          level: reading.level,
+          path: ComprehensionMaterial.path("reading", reading.slug)
+        }
+      end
+
+    dialogues =
+      for dialogue <- Progress.ready_to_read_dialogues(scope) do
+        %{
+          kind: "dialogue",
+          id: dialogue.id,
+          slug: dialogue.slug,
+          title: dialogue.title,
+          title_ko: dialogue.title_ko,
+          deck: dialogue.deck,
+          level: dialogue.level,
+          path: ComprehensionMaterial.path("dialogue", dialogue.slug)
+        }
+      end
+
+    readings ++ dialogues
   end
 
   defp today_message(%{decks: []}), do: "Add a deck to start studying."

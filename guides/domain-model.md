@@ -1,6 +1,6 @@
 # Domain model
 
-Fifteen tables in two halves — the curriculum, loaded from `priv/content`, and
+Nineteen tables in two halves — the curriculum, loaded from `priv/content`, and
 the per-user progress built on top of it — plus `audio_clips`, which belongs to
 neither. All primary keys are `bigserial`, and all timestamps are
 `utc_datetime` (second precision).
@@ -11,20 +11,27 @@ erDiagram
   users ||--o{ deck_enrollments : "studies"
   users ||--o{ grammar_progress : "has learned"
   users ||--o{ reading_completions : "completes"
+  users ||--o{ dialogue_completions : "completes"
   users ||--o{ cards : "owns"
   users ||--o{ review_logs : "rates"
   users ||--o{ users_tokens : "authenticates"
   decks ||--o{ items : "contains"
   decks ||--o{ grammar_points : "teaches"
   decks ||--o{ readings : "includes"
+  decks ||--o{ dialogues : "includes"
   decks ||--o{ deck_enrollments : "chosen by"
   grammar_points ||--o{ items : "demonstrated by"
   grammar_points ||--o{ grammar_progress : "marked learned"
   grammar_points ||--o{ reading_grammar_dependencies : "needed by"
+  grammar_points ||--o{ dialogue_grammar_dependencies : "needed by"
   readings ||--o{ reading_completions : "completed by"
   readings ||--o{ reading_item_dependencies : "requires"
   readings ||--o{ reading_grammar_dependencies : "requires"
+  dialogues ||--o{ dialogue_completions : "completed by"
+  dialogues ||--o{ dialogue_item_dependencies : "requires"
+  dialogues ||--o{ dialogue_grammar_dependencies : "requires"
   items ||--o{ reading_item_dependencies : "needed by"
+  items ||--o{ dialogue_item_dependencies : "needed by"
   items ||--o{ cards : "generates"
   cards ||--o{ review_logs : "logs"
   users |o--o{ audio_clips : "asked for"
@@ -114,6 +121,37 @@ can't be deleted out from under it.
 
 Whether a declared dependency counts as met is the learner's business, not
 the table's — the Learned State check lives in `Hanguko.Progress`.
+
+### `dialogues`
+
+A dialogue designed for reading and listening comprehension: a sequenced
+conversation between multiple speakers, belonging to a deck.
+
+| Column | Notes |
+| --- | --- |
+| `slug` | Unique identity. |
+| `title`, `title_ko` | English and Korean titles. |
+| `lines` | `jsonb` ordered list of maps, each with `speaker`, `korean`, and an optional `translation`. |
+| `speakers` | `jsonb` Voice Mapping: speaker id to `%{"name", "voice"}` — the display name and the text-to-speech voice the speaker's lines are generated with. |
+| `deck_id` | `on_delete: :restrict` — the deck the dialogue belongs to. |
+| `level`, `position` | Default to the deck's level and file order; a pack may set either. |
+| `retired` | Left the packs. |
+
+**Invariants:** the speaker-declaration invariants — stated and enforced by
+`Hanguko.Content.Dialogue`'s changeset — are what give batch audio generation
+a voice to speak each line with.
+
+### `dialogue_item_dependencies` and `dialogue_grammar_dependencies`
+
+What a dialogue requires before it unlocks — the same shape as the readings'
+junction tables, written and synced by the importer the same way.
+
+### `dialogue_completions`
+
+`(user_id, dialogue_id, completed_at)`, unique on the pair, exactly like
+`reading_completions`. What a completion means for the learner — and that it
+is independent of SRS scheduling — is `Hanguko.Progress`'s rule, stated in
+its moduledoc.
 
 ## Progress
 
@@ -234,23 +272,34 @@ is addressed by what it says, so pre-generated curriculum audio and text
 invented in the browser share one cache, and editing an item's text points it
 at a different clip with nothing to keep in sync.
 
+Dialogue lines are addressed the same way, with one addition: each line is
+synthesized in the voice its speaker's Voice Mapping declares, not the
+configured default voice, so a dialogue line's clip is keyed by that voice and
+a clip under another voice is another clip. `mix hanguko.audio.generate`
+pre-renders them with `Hanguko.Content.dialogue_speech_entries/0`.
+
 ## Rules worth keeping in mind
 
-* **Content is retired, never deleted.** Both foreign keys from progress into
-  curriculum are `restrict`, which enforces it at the database level.
-* **A reading unlocks when its dependencies are learned.** A vocabulary
-  dependency is met by a card of the item in `review` or `relearning` state,
-  a grammar dependency by a `grammar_progress` row; a reading with no
-  dependencies is always unlocked, and a completed reading stays readable
-  even if a dependency later regresses. The evaluation lives in
-  `Hanguko.Progress`.
+* **Content is retired, never deleted.** The importer only retires content
+  rows; nothing in the app deletes them. Where the database backs that up,
+  it is with `restrict` — the dependency junctions keep a material's gate
+  from being deleted out from under it, `cards` keeps an item out, and
+  material keeps its deck out. The exception is the per-user records that
+  only reference content — `grammar_progress`, the completions, the
+  enrollments — which cascade: a hard delete of content would take its
+  learner rows with it, but no path in the app hard-deletes content.
+* **A reading or dialogue unlocks when its dependencies are learned.** What
+  counts as learned, and that a completion outlives a regression, are
+  `Hanguko.Progress`'s rules — its moduledoc states them, and the
+  evaluation lives there.
 * **Cards appear on first review**, so counts of "new" are computed from the
   absence of rows, not from a status column.
 * **An item is studied at most once a day.** The queue buries the sibling
   templates of anything already seen.
-* **A reading completion is not SRS scheduling.** It is one row per learner and
-  reading, with no interval or queue state; completing a reading creates no
-  cards or review logs and leaves the reading readable.
+* **A reading completion is not SRS scheduling.** It is one row per learner
+  and reading or dialogue, with no interval or queue state; completing
+  comprehension material creates no cards or review logs and leaves it
+  readable.
 * **Example sentences depend on grammar progress** every time the queue is
   built, not only when the card is created.
 * **A study day is per user**, from `timezone` and `day_rollover_hour`, so

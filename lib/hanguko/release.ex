@@ -59,7 +59,8 @@ defmodule Hanguko.Release do
           decks: :decks,
           items: :items,
           grammar: :grammar_points,
-          readings: :readings
+          readings: :readings,
+          dialogues: :dialogues
         ] do
       %{created: created, updated: updated, unchanged: unchanged, retired: retired} = stats[key]
 
@@ -80,6 +81,9 @@ defmodule Hanguko.Release do
   deploy that adds content, not for every boot: it calls a metered API, and a
   release that synthesized on startup would do so again on every restart.
 
+  Item texts are spoken with the configured voice; dialogue lines with the
+  voice their speaker's Voice Mapping declares.
+
   Unlike `import_content/0`, this reports failures and returns `:ok` rather than
   raising. Broken content is a reason to stop a deploy; a clip that didn't
   render is not, because every page falls back to the browser's own speech.
@@ -92,7 +96,7 @@ defmodule Hanguko.Release do
       Ecto.Migrator.with_repo(Hanguko.Repo, fn _repo ->
         if Audio.enabled?() do
           summary =
-            Content.speech_texts()
+            (Content.speech_texts() ++ Content.dialogue_speech_entries())
             |> Batch.run(
               on_pending: fn %{texts: missing, characters: characters} ->
                 IO.puts("Generating #{length(missing)} clips (#{characters} characters)")

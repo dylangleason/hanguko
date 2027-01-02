@@ -129,6 +129,100 @@ defmodule HangukoWeb.DeckLiveTest do
       assert_redirect(view, ~p"/readings/#{reading.slug}")
     end
 
+    test "lists available dialogues with links to open them", %{conn: conn, food: food} do
+      dialogue =
+        dialogue_fixture(food, slug: "market-chat", title: "Market Chat", title_ko: "시장 대화")
+
+      {:ok, view, _html} = live(conn, ~p"/decks/#{food.slug}")
+
+      assert has_element?(view, "#dialogues")
+      assert has_element?(view, "#dialogue-#{dialogue.id}", "Market Chat")
+      assert has_element?(view, "#dialogue-#{dialogue.id}", "시장 대화")
+      assert has_element?(view, "#dialogue-#{dialogue.id} a[href='/dialogues/#{dialogue.slug}']")
+
+      view
+      |> element("#read-dialogue-#{dialogue.slug}")
+      |> render_click()
+
+      assert_redirect(view, ~p"/dialogues/#{dialogue.slug}")
+    end
+
+    test "groups dialogues into ready, completed, and locked sections", %{
+      conn: conn,
+      food: food,
+      apple: apple
+    } do
+      %{conn: conn, scope: scope} = register_and_log_in_user(%{conn: conn})
+
+      ready = dialogue_fixture(food, slug: "ready-dialogue", title: "Ready Dialogue")
+
+      locked = dialogue_fixture(food, slug: "locked-dialogue", title: "Locked Dialogue")
+      dialogue_item_dependency_fixture(locked, apple)
+
+      completed = dialogue_fixture(food, slug: "done-dialogue", title: "Done Dialogue")
+      dialogue_completion_fixture(scope.user, completed, completed_at: @now)
+
+      {:ok, view, _html} = live(conn, ~p"/decks/#{food.slug}")
+
+      assert has_element?(view, "#dialogues-ready", "Ready Dialogue")
+      assert has_element?(view, "#dialogues-completed", "Done Dialogue")
+      assert has_element?(view, "#dialogues-locked", "Locked Dialogue")
+
+      # The ready and completed dialogues can be opened; the locked one can't.
+      assert has_element?(view, "#read-dialogue-#{ready.slug}")
+      assert has_element?(view, "#read-dialogue-#{completed.slug}")
+      refute has_element?(view, "#read-dialogue-#{locked.slug}")
+
+      # The locked dialogue summarizes what still needs learning.
+      assert has_element?(view, "#dialogue-dependencies-#{locked.id}", "사과")
+    end
+
+    test "a locked dialogue becomes ready once its dependencies are learned", %{
+      conn: conn,
+      food: food,
+      apple: apple
+    } do
+      %{conn: conn, scope: scope} = register_and_log_in_user(%{conn: conn})
+
+      dialogue = dialogue_fixture(food, slug: "gated-dialogue", title: "Gated Dialogue")
+      dialogue_item_dependency_fixture(dialogue, apple)
+
+      {:ok, view, _html} = live(conn, ~p"/decks/#{food.slug}")
+      assert has_element?(view, "#dialogues-locked", "Gated Dialogue")
+
+      card_fixture(scope.user, apple, state: :review)
+
+      {:ok, view_after, _html} = live(conn, ~p"/decks/#{food.slug}")
+      assert has_element?(view_after, "#dialogues-ready", "Gated Dialogue")
+      refute has_element?(view_after, "#dialogues-locked", "Gated Dialogue")
+    end
+
+    test "shows a completion badge only for completed dialogues", %{conn: conn, food: food} do
+      completed = dialogue_fixture(food, slug: "completed-dialogue", title: "Completed Dialogue")
+
+      uncompleted =
+        dialogue_fixture(food, slug: "uncompleted-dialogue", title: "Uncompleted Dialogue")
+
+      %{conn: conn, scope: scope} = register_and_log_in_user(%{conn: conn})
+
+      dialogue_completion_fixture(scope.user, completed, completed_at: @now)
+
+      {:ok, view, _html} = live(conn, ~p"/decks/#{food.slug}")
+
+      assert has_element?(view, "#dialogue-complete-badge-#{completed.id}")
+      refute has_element?(view, "#dialogue-complete-badge-#{uncompleted.id}")
+    end
+
+    test "shows no dialogue completion badges to anonymous visitors", %{conn: conn, food: food} do
+      dialogue = dialogue_fixture(food, slug: "completed-dialogue", title: "Completed Dialogue")
+      %{scope: scope} = register_and_log_in_user(%{conn: conn})
+      dialogue_completion_fixture(scope.user, dialogue, completed_at: @now)
+
+      {:ok, view, _html} = live(conn, ~p"/decks/#{food.slug}")
+
+      refute has_element?(view, "#dialogue-complete-badge-#{dialogue.id}")
+    end
+
     test "shows a completion badge only for completed readings", %{conn: conn, food: food} do
       completed = reading_fixture(food, slug: "completed-reading", title: "Completed Reading")
 

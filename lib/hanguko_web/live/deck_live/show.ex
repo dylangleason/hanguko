@@ -2,7 +2,6 @@ defmodule HangukoWeb.DeckLive.Show do
   use HangukoWeb, :live_view
 
   import HangukoWeb.DeckLive.Components
-  import HangukoWeb.StudyComponents, only: [reading_complete_badge: 1]
 
   alias Hanguko.{Content, Progress, SRS}
   alias Hanguko.Content.Item
@@ -37,7 +36,8 @@ defmodule HangukoWeb.DeckLive.Show do
           <p class="mt-2 max-w-2xl text-base-content/70">{@deck.description}</p>
           <p class="mt-2 text-sm text-base-content/50">
             Level {@deck.level} · {@item_count} items
-            <span :if={@readings != []}> · {length(@readings)} readings</span>
+            <span :if={@reading_count > 0}> · {@reading_count} readings</span>
+            <span :if={@dialogue_count > 0}> · {@dialogue_count} dialogues</span>
           </p>
         </div>
         <div class="flex items-center gap-2">
@@ -58,144 +58,29 @@ defmodule HangukoWeb.DeckLive.Show do
         </div>
       </header>
 
-      <section
-        :if={@readings != []}
+      <.comprehension_section
         id="readings"
-        class="mt-6 rounded-box border border-base-300 bg-base-100 p-4"
-      >
-        <h2 class="text-lg font-bold tracking-tight">Readings</h2>
+        kind="reading"
+        ready={@streams.ready_readings}
+        ready_count={@ready_readings_count}
+        completed={@streams.completed_readings}
+        completed_count={@completed_readings_count}
+        locked={@streams.locked_readings}
+        locked_count={@locked_readings_count}
+        unmet={@unmet}
+      />
 
-        <div :if={@ready_readings != []} id="readings-ready" class="mt-3">
-          <h3 class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
-            Ready to read
-          </h3>
-          <ul id="deck-ready-readings" class="mt-1 divide-y divide-base-200">
-            <li
-              :for={reading <- @ready_readings}
-              id={"reading-#{reading.id}"}
-              class="flex items-center justify-between py-2.5"
-            >
-              <div>
-                <.link
-                  navigate={~p"/readings/#{reading.slug}"}
-                  class="font-semibold text-primary hover:underline"
-                >
-                  {reading.title}
-                  <.korean
-                    :if={reading.title_ko}
-                    class="ml-1 text-sm font-normal text-base-content/60"
-                  >
-                    ({reading.title_ko})
-                  </.korean>
-                </.link>
-                <p class="text-xs text-base-content/50">
-                  Level {reading.level} · {length(reading.paragraphs)} paragraphs
-                </p>
-              </div>
-              <.link
-                navigate={~p"/readings/#{reading.slug}"}
-                id={"read-reading-#{reading.slug}"}
-                class="rounded-field border border-base-300 px-3 py-1 text-xs font-medium transition hover:bg-base-200"
-              >
-                Read
-              </.link>
-            </li>
-          </ul>
-        </div>
-
-        <div :if={@completed_readings != []} id="readings-completed" class="mt-4">
-          <h3 class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
-            Completed
-          </h3>
-          <ul class="mt-1 divide-y divide-base-200">
-            <li
-              :for={reading <- @completed_readings}
-              id={"reading-#{reading.id}"}
-              class="flex items-center justify-between py-2.5"
-            >
-              <div>
-                <.link
-                  navigate={~p"/readings/#{reading.slug}"}
-                  class="font-semibold text-primary hover:underline"
-                >
-                  {reading.title}
-                  <.korean
-                    :if={reading.title_ko}
-                    class="ml-1 text-sm font-normal text-base-content/60"
-                  >
-                    ({reading.title_ko})
-                  </.korean>
-                </.link>
-                <p class="text-xs text-base-content/50">
-                  Level {reading.level} · {length(reading.paragraphs)} paragraphs
-                </p>
-              </div>
-              <div class="flex items-center gap-2">
-                <.reading_complete_badge reading={reading} completed={true} class="h-6 w-6" />
-                <.link
-                  navigate={~p"/readings/#{reading.slug}"}
-                  id={"read-reading-#{reading.slug}"}
-                  class="rounded-field border border-base-300 px-3 py-1 text-xs font-medium transition hover:bg-base-200"
-                >
-                  Read
-                </.link>
-              </div>
-            </li>
-          </ul>
-        </div>
-
-        <div :if={@locked_readings != []} id="readings-locked" class="mt-4">
-          <h3 class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
-            Locked
-          </h3>
-          <ul class="mt-1 divide-y divide-base-200">
-            <li
-              :for={reading <- @locked_readings}
-              id={"reading-#{reading.id}"}
-              class="py-2.5"
-            >
-              <div class="flex items-start gap-2">
-                <.icon
-                  name="hero-lock-closed"
-                  class="mt-0.5 size-4 shrink-0 text-base-content/40"
-                />
-                <div class="min-w-0">
-                  <p class="font-semibold">
-                    {reading.title}
-                    <.korean
-                      :if={reading.title_ko}
-                      class="ml-1 text-sm font-normal text-base-content/60"
-                    >
-                      ({reading.title_ko})
-                    </.korean>
-                  </p>
-                  <p class="text-xs text-base-content/50">
-                    Level {reading.level} · {length(reading.paragraphs)} paragraphs
-                  </p>
-                  <p class="mt-1 text-xs font-medium text-base-content/60">Learn first:</p>
-                  <ul id={"reading-dependencies-#{reading.id}"} class="mt-0.5 space-y-0.5">
-                    <li
-                      :for={item <- @unmet[reading.id].items}
-                      id={"reading-dependency-item-#{reading.id}-#{item.id}"}
-                      class="text-xs text-base-content/60"
-                    >
-                      <.korean class="font-medium">{item.korean}</.korean>
-                      ({Enum.join(Item.meanings(item), ", ")})
-                    </li>
-                    <li
-                      :for={point <- @unmet[reading.id].grammar_points}
-                      id={"reading-dependency-grammar-#{reading.id}-#{point.id}"}
-                      class="text-xs text-base-content/60"
-                    >
-                      {point.title}
-                    </li>
-                  </ul>
-                </div>
-              </div>
-            </li>
-          </ul>
-        </div>
-      </section>
+      <.comprehension_section
+        id="dialogues"
+        kind="dialogue"
+        ready={@streams.ready_dialogues}
+        ready_count={@ready_dialogues_count}
+        completed={@streams.completed_dialogues}
+        completed_count={@completed_dialogues_count}
+        locked={@streams.locked_dialogues}
+        locked_count={@locked_dialogues_count}
+        unmet={@dialogue_unmet}
+      />
 
       <div class="mt-6 flex flex-wrap gap-2">
         <.reveal_toggle id="toggle-romanization" target="#items" class_name="hide-romanization">
@@ -266,36 +151,62 @@ defmodule HangukoWeb.DeckLive.Show do
     scope = socket.assigns.current_scope
     deck = Content.get_deck_by_slug!(slug)
     readings = Content.list_readings_for_deck(deck.id)
+    dialogues = Content.list_dialogues_for_deck(deck.id)
     completed_reading_ids = Progress.list_completed_reading_ids(scope)
+    completed_dialogue_ids = Progress.list_completed_dialogue_ids(scope)
     unmet = Progress.unmet_reading_dependencies(scope, readings)
+    dialogue_unmet = Progress.unmet_dialogue_dependencies(scope, dialogues)
 
     {ready_readings, completed_readings, locked_readings} =
-      group_readings(readings, completed_reading_ids, unmet)
+      group_comprehension(readings, completed_reading_ids, unmet)
+
+    {ready_dialogues, completed_dialogues, locked_dialogues} =
+      group_comprehension(dialogues, completed_dialogue_ids, dialogue_unmet)
 
     {:ok,
      socket
      |> assign(:page_title, deck.title)
      |> assign(:deck, %{deck | items: []})
      |> assign(:item_count, length(deck.items))
-     |> assign(:readings, readings)
-     |> assign(:ready_readings, ready_readings)
-     |> assign(:completed_readings, completed_readings)
-     |> assign(:locked_readings, locked_readings)
+     |> assign(:reading_count, length(readings))
+     |> assign(:dialogue_count, length(dialogues))
+     # The comprehension groups are streams, each row's DOM id naming the
+     # material's kind and id as before; the counts ride along because
+     # streams cannot be counted or tested for emptiness.
+     |> stream_configure(:ready_readings, dom_id: &"reading-#{&1.id}")
+     |> stream_configure(:completed_readings, dom_id: &"reading-#{&1.id}")
+     |> stream_configure(:locked_readings, dom_id: &"reading-#{&1.id}")
+     |> stream_configure(:ready_dialogues, dom_id: &"dialogue-#{&1.id}")
+     |> stream_configure(:completed_dialogues, dom_id: &"dialogue-#{&1.id}")
+     |> stream_configure(:locked_dialogues, dom_id: &"dialogue-#{&1.id}")
+     |> stream(:ready_readings, ready_readings)
+     |> stream(:completed_readings, completed_readings)
+     |> stream(:locked_readings, locked_readings)
+     |> stream(:ready_dialogues, ready_dialogues)
+     |> stream(:completed_dialogues, completed_dialogues)
+     |> stream(:locked_dialogues, locked_dialogues)
+     |> assign(:ready_readings_count, length(ready_readings))
+     |> assign(:completed_readings_count, length(completed_readings))
+     |> assign(:locked_readings_count, length(locked_readings))
+     |> assign(:ready_dialogues_count, length(ready_dialogues))
+     |> assign(:completed_dialogues_count, length(completed_dialogues))
+     |> assign(:locked_dialogues_count, length(locked_dialogues))
      |> assign(:unmet, unmet)
+     |> assign(:dialogue_unmet, dialogue_unmet)
      |> AudioHook.assign_audio(deck.items)
      |> assign(:enrolled, SRS.enrolled?(scope, deck))
      |> stream(:items, deck.items)}
   end
 
-  # Readings are grouped by what the learner can do with them: completed
-  # readings stay readable wherever they are, the rest are ready to read or
-  # locked behind dependencies that are not yet in the Learned State.
-  defp group_readings(readings, completed_reading_ids, unmet) do
-    Enum.reduce(readings, {[], [], []}, fn reading, {ready, completed, locked} ->
+  # Comprehension material is grouped by what the learner can do with it:
+  # completed material stays readable wherever it is, the rest is ready to
+  # read or locked behind dependencies that are not yet in the Learned State.
+  defp group_comprehension(materials, completed_ids, unmet) do
+    Enum.reduce(materials, {[], [], []}, fn material, {ready, completed, locked} ->
       cond do
-        reading.id in completed_reading_ids -> {ready, [reading | completed], locked}
-        unmet[reading.id].unmet? -> {ready, completed, [reading | locked]}
-        true -> {[reading | ready], completed, locked}
+        material.id in completed_ids -> {ready, [material | completed], locked}
+        unmet[material.id].unmet? -> {ready, completed, [material | locked]}
+        true -> {[material | ready], completed, locked}
       end
     end)
     |> then(fn {ready, completed, locked} ->

@@ -32,7 +32,8 @@ defmodule Hanguko.Content.Importer.ApplierTest do
         deck: deck_cs,
         items: [{"food.yml: item 1 (사과)", item_cs}],
         grammar: [],
-        readings: []
+        readings: [],
+        dialogues: []
       }
     ]
 
@@ -78,7 +79,8 @@ defmodule Hanguko.Content.Importer.ApplierTest do
             reading: reading_cs,
             dependencies: %{items: [], grammar_points: []}
           }
-        ]
+        ],
+        dialogues: []
       }
     ]
 
@@ -86,5 +88,58 @@ defmodule Hanguko.Content.Importer.ApplierTest do
     assert stats.decks.created == 1
     assert stats.readings.created == 1
     assert Repo.get_by(Hanguko.Content.Reading, slug: "first-reading")
+  end
+
+  test "applies dialogues in a transaction and returns stats" do
+    deck_cs =
+      Deck.import_changeset(%Deck{}, %{
+        "slug" => "dialogue-deck",
+        "title" => "Dialogue Deck",
+        "kind" => "vocab",
+        "level" => 1,
+        "position" => 0,
+        "retired" => false
+      })
+
+    dialogue_cs =
+      Hanguko.Content.Dialogue.import_changeset(%Hanguko.Content.Dialogue{}, %{
+        "slug" => "first-dialogue",
+        "title" => "First Dialogue",
+        "speakers" => %{
+          "minsu" => %{"name" => "민수", "voice" => "ko-KR-Wavenet-A"},
+          "yeseul" => %{"name" => "예슬", "voice" => "ko-KR-Wavenet-B"}
+        },
+        "lines" => [
+          %{"speaker" => "minsu", "korean" => "안녕하세요!", "translation" => "Hello!"},
+          %{"speaker" => "yeseul", "korean" => "반갑습니다.", "translation" => nil}
+        ],
+        "level" => 1,
+        "position" => 1,
+        "retired" => false
+      })
+
+    plan = [
+      %{
+        file: "dialogue-deck.yml",
+        slug: "dialogue-deck",
+        deck: deck_cs,
+        items: [],
+        grammar: [],
+        readings: [],
+        dialogues: [
+          %{
+            label: "dialogue 1",
+            slug: "first-dialogue",
+            dialogue: dialogue_cs,
+            dependencies: %{items: [], grammar_points: []}
+          }
+        ]
+      }
+    ]
+
+    assert {:ok, stats} = Applier.apply_plan(plan)
+    assert stats.decks.created == 1
+    assert stats.dialogues.created == 1
+    assert Repo.get_by(Hanguko.Content.Dialogue, slug: "first-dialogue")
   end
 end

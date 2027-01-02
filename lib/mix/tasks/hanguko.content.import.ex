@@ -29,6 +29,7 @@ defmodule Mix.Tasks.Hanguko.Content.Import do
         Mix.shell().info(format_stats("items", stats.items))
         Mix.shell().info(format_stats("grammar", stats.grammar_points))
         Mix.shell().info(format_stats("readings", stats.readings))
+        Mix.shell().info(format_stats("dialogues", stats.dialogues))
 
       {:error, errors} ->
         Enum.each(errors, &Mix.shell().error("  " <> &1))

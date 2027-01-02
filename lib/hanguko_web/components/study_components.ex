@@ -5,6 +5,7 @@ defmodule HangukoWeb.StudyComponents do
   use HangukoWeb, :html
 
   alias Hanguko.Content.Item
+  alias HangukoWeb.ComprehensionMaterial
 
   @doc """
   A stable identifier for a study card entry, matching its item and template.
@@ -557,26 +558,32 @@ defmodule HangukoWeb.StudyComponents do
   end
 
   @doc """
-  A control to mark a reading as complete, or to remove the completion once it
-  is marked.
+  A control to mark comprehension material — a reading or a dialogue — as
+  complete, or to remove the completion once it is marked.
 
   The button shows "Mark complete" when `completed` is false and "Completed"
-  when true. The LiveView handles the `mark_reading_complete` and
-  `unmark_reading_complete` events; anonymous visitors using the control are
-  redirected to log in by the LiveView.
+  when true. It sends the event `HangukoWeb.ComprehensionMaterial` names for
+  `kind` (`mark_<kind>_complete` / `unmark_<kind>_complete`); the LiveView
+  handles them, and anonymous visitors using the control are redirected to
+  log in by the LiveView.
   """
   attr :id, :string, required: true
-  attr :reading, :map, required: true, doc: "the reading to mark complete"
-  attr :completed, :boolean, required: true, doc: "whether the reading is already completed"
+  attr :kind, :string, required: true, values: ~w(reading dialogue), doc: "what is completed"
+  attr :completed, :boolean, required: true, doc: "whether the material is already completed"
   attr :class, :string, default: nil
 
-  def reading_complete_control(assigns) do
+  def complete_control(assigns) do
     ~H"""
     <div id={@id} class={[@class, "mt-2"]}>
       <button
         type="button"
-        id={if(@completed, do: "unmark-reading-complete", else: "mark-reading-complete")}
-        phx-click={if(@completed, do: "unmark_reading_complete", else: "mark_reading_complete")}
+        id={if(@completed, do: "unmark-#{@kind}-complete", else: "mark-#{@kind}-complete")}
+        phx-click={
+          if(@completed,
+            do: ComprehensionMaterial.unmark_event(@kind),
+            else: ComprehensionMaterial.mark_event(@kind)
+          )
+        }
         class={[
           "inline-flex items-center gap-2 rounded-field px-3 py-1.5 text-sm font-semibold text-success transition",
           if(@completed,
@@ -593,24 +600,95 @@ defmodule HangukoWeb.StudyComponents do
   end
 
   @doc """
-  A small checkmark badge shown next to a completed reading.
+  A small checkmark badge shown next to completed comprehension material.
 
   Renders only when `completed` is true.
   """
-  attr :reading, :map, required: true, doc: "the reading that may be completed"
-  attr :completed, :boolean, required: true, doc: "whether the reading is completed"
+  attr :kind, :string, required: true, values: ~w(reading dialogue), doc: "what was completed"
+  attr :item, :map, required: true, doc: "the reading or dialogue that may be completed"
+  attr :completed, :boolean, required: true, doc: "whether the material is completed"
   attr :class, :string, default: nil
 
-  def reading_complete_badge(assigns) do
+  def complete_badge(assigns) do
     ~H"""
     <span
       :if={@completed}
-      id={"reading-complete-badge-#{@reading.id}"}
+      id={"#{@kind}-complete-badge-#{@item.id}"}
       class={@class}
       aria-label="Completed"
     >
       <.icon name="hero-check-circle" class="size-4 text-success" />
     </span>
+    """
+  end
+
+  @doc """
+  The panel shown in place of comprehension material that is locked: why it
+  is locked, and the dependencies that still need learning before it
+  unlocks. The reading and dialogue show pages render this instead of the
+  material itself while any of its dependencies is outside the learner's
+  Learned State (the rule is `Hanguko.Progress`'s).
+
+  `kind` is `"reading"` or `"dialogue"`: it names the panel's DOM ids with
+  the material's kind — the section is `<kind>-locked`, the dependency list
+  `<kind>-dependencies`, its rows `<kind>-dependency-item-<id>` and
+  `<kind>-dependency-grammar-<id>` — and the heading with it too. `unmet`
+  maps to the material's unmet dependencies, as
+  `Hanguko.Progress.unmet_reading_dependencies/2` and friends return them:
+  `%{items: [%Item{}], grammar_points: [%GrammarPoint{}]}`.
+  """
+  attr :kind, :string, required: true, values: ~w(reading dialogue)
+  attr :unmet, :map, required: true
+
+  def locked_panel(assigns) do
+    ~H"""
+    <section
+      id={"#{@kind}-locked"}
+      class="mt-6 rounded-box border border-base-300 bg-base-100 p-6"
+    >
+      <div class="flex items-center gap-3">
+        <span
+          class="flex size-10 shrink-0 items-center justify-center rounded-full bg-base-200 text-base-content/60"
+          aria-hidden="true"
+        >
+          <.icon name="hero-lock-closed" class="size-5" />
+        </span>
+        <div>
+          <h2 class="font-semibold">This {@kind} is locked</h2>
+          <p class="text-sm text-base-content/60">
+            Learn the words and grammar it uses and it unlocks on its own.
+          </p>
+        </div>
+      </div>
+
+      <div id={"#{@kind}-dependencies"} class="mt-5">
+        <h3 class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
+          What you need first
+        </h3>
+        <ul class="mt-2 space-y-1.5">
+          <li
+            :for={item <- @unmet.items}
+            id={"#{@kind}-dependency-item-#{item.id}"}
+            class="flex items-baseline gap-2 text-sm"
+          >
+            <.icon name="hero-academic-cap" class="size-4 shrink-0 text-base-content/40" />
+            <.korean class="font-medium">{item.korean}</.korean>
+            <span class="text-base-content/60">
+              {Enum.join(Item.meanings(item), ", ")}
+            </span>
+          </li>
+          <li
+            :for={point <- @unmet.grammar_points}
+            id={"#{@kind}-dependency-grammar-#{point.id}"}
+            class="flex items-baseline gap-2 text-sm"
+          >
+            <.icon name="hero-academic-cap" class="size-4 shrink-0 text-base-content/40" />
+            <span class="font-medium">{point.title}</span>
+            <span class="text-base-content/60">{point.pattern}</span>
+          </li>
+        </ul>
+      </div>
+    </section>
     """
   end
 end

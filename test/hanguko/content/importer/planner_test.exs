@@ -31,7 +31,8 @@ defmodule Hanguko.Content.Importer.PlannerTest do
            }, []}
         ],
         grammar: [],
-        readings: []
+        readings: [],
+        dialogues: []
       }
     ]
 
@@ -52,7 +53,8 @@ defmodule Hanguko.Content.Importer.PlannerTest do
         deck: %{"slug" => "food", "title" => "Food", "kind" => "vocab"},
         items: [],
         grammar: [],
-        readings: []
+        readings: [],
+        dialogues: []
       }
     ]
 
@@ -91,7 +93,8 @@ defmodule Hanguko.Content.Importer.PlannerTest do
             examples: []
           }
         ],
-        readings: []
+        readings: [],
+        dialogues: []
       },
       %{
         file: "b.yml",
@@ -122,7 +125,8 @@ defmodule Hanguko.Content.Importer.PlannerTest do
             examples: []
           }
         ],
-        readings: []
+        readings: [],
+        dialogues: []
       }
     ]
 
@@ -167,12 +171,90 @@ defmodule Hanguko.Content.Importer.PlannerTest do
             },
             dependencies: %{items: [], grammar_points: []}
           }
-        ]
+        ],
+        dialogues: []
       }
     ]
 
     assert {:error, errors} = Planner.plan(packs)
 
     assert ~s[duplicate reading slug "my-reading"] in errors
+  end
+
+  test "plans changesets for dialogues and detects duplicate dialogue slugs" do
+    dialogue = fn slug, title, position ->
+      %{
+        label: "dialogues.yml: dialogue #{position}",
+        slug: slug,
+        attrs: %{
+          "slug" => slug,
+          "title" => title,
+          "speakers" => %{
+            "minsu" => %{"name" => "민수", "voice" => "ko-KR-Wavenet-A"}
+          },
+          "lines" => [
+            %{"speaker" => "minsu", "korean" => "안녕하세요.", "translation" => nil}
+          ],
+          "level" => 1,
+          "position" => position,
+          "retired" => false
+        },
+        dependencies: %{items: [], grammar_points: []}
+      }
+    end
+
+    packs = [
+      %{
+        file: "dialogues.yml",
+        slug: "dialogue-deck",
+        deck: %{"slug" => "dialogue-deck", "title" => "Dialogue Deck", "kind" => "vocab"},
+        items: [],
+        grammar: [],
+        readings: [],
+        dialogues: [dialogue.("hello", "Hello", 1), dialogue.("hello", "Hello Again", 2)]
+      }
+    ]
+
+    assert {:error, errors} = Planner.plan(packs)
+
+    assert ~s[duplicate dialogue slug "hello"] in errors
+  end
+
+  test "plans a valid dialogue's changeset" do
+    packs = [
+      %{
+        file: "dialogues.yml",
+        slug: "dialogue-deck",
+        deck: %{"slug" => "dialogue-deck", "title" => "Dialogue Deck", "kind" => "vocab"},
+        items: [],
+        grammar: [],
+        readings: [],
+        dialogues: [
+          %{
+            label: "dialogues.yml: dialogue 1 (hello)",
+            slug: "hello",
+            attrs: %{
+              "slug" => "hello",
+              "title" => "Hello",
+              "speakers" => %{
+                "minsu" => %{"name" => "민수", "voice" => "ko-KR-Wavenet-A"}
+              },
+              "lines" => [
+                %{"speaker" => "minsu", "korean" => "안녕하세요.", "translation" => nil}
+              ],
+              "level" => 1,
+              "position" => 1,
+              "retired" => false
+            },
+            dependencies: %{items: [], grammar_points: []}
+          }
+        ]
+      }
+    ]
+
+    assert {:ok, [planned]} = Planner.plan(packs)
+    assert planned.dialogues |> Enum.map(& &1.slug) == ["hello"]
+    assert [dialogue] = planned.dialogues
+    assert dialogue.dialogue.valid?
   end
 end

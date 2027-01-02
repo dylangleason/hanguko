@@ -1,8 +1,8 @@
 defmodule Hanguko.Content do
   @moduledoc """
-  The global curriculum: decks, their items, grammar points, readings, and the
-  dependencies readings declare. Content is read-only at runtime; it is
-  maintained as YAML packs in `priv/content` and loaded with
+  The global curriculum: decks, their items, grammar points, readings,
+  dialogues, and the dependencies they declare. Content is read-only at
+  runtime; it is maintained as YAML packs in `priv/content` and loaded with
   `mix hanguko.content.import`.
 
   Queries are built in `Hanguko.Content.Queries`.
@@ -171,5 +171,54 @@ defmodule Hanguko.Content do
     |> Queries.reading_by_slug(slug)
     |> Queries.with_deck()
     |> Repo.one!()
+  end
+
+  ## Dialogues
+
+  @doc """
+  Lists active dialogues belonging to the deck with `deck_id`, in position
+  order.
+  """
+  def list_dialogues_for_deck(deck_id) do
+    Queries.active_dialogues()
+    |> Queries.dialogues_for_deck(deck_id)
+    |> Repo.all()
+  end
+
+  @doc """
+  Gets an active dialogue by slug, with its deck preloaded.
+
+  Raises `Ecto.NoResultsError` if the dialogue does not exist.
+  """
+  def get_dialogue_by_slug!(slug) do
+    Queries.active_dialogues()
+    |> Queries.dialogue_by_slug(slug)
+    |> Queries.with_deck()
+    |> Repo.one!()
+  end
+
+  @doc """
+  Returns the speech entries of every active dialogue line, as
+  `{text, opts}` pairs for `Hanguko.Audio.Batch`: each line's Korean text with
+  its speaker's `:voice` from the dialogue's Voice Mapping, so
+  `mix hanguko.audio.generate` pre-renders every line in the voice its speaker
+  speaks with.
+
+  A line whose speaker declares no voice — which the changeset does not allow,
+  but stored rows can — falls back to the configured default voice by carrying
+  no `:voice` option.
+  """
+  def dialogue_speech_entries do
+    for dialogue <- Queries.active_dialogues() |> Repo.all(),
+        line <- dialogue.lines,
+        is_binary(line["korean"]),
+        do: {line["korean"], line_opts(dialogue.speakers, line["speaker"])}
+  end
+
+  defp line_opts(speakers, speaker) do
+    case get_in(speakers, [speaker, "voice"]) do
+      voice when is_binary(voice) and voice != "" -> [voice: voice]
+      _other -> []
+    end
   end
 end

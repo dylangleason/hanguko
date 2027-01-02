@@ -9,15 +9,18 @@ defmodule Mix.Tasks.Hanguko.Audio.Generate do
       $ mix hanguko.audio.generate
       $ mix hanguko.audio.generate --verify
 
-  Texts come from `Hanguko.Content.speech_texts/0` and clips are recorded with
-  `source: :batch`, which keeps this spend out of the monthly on-demand budget:
-  pre-rendering the curriculum is one decision by whoever runs the task, not
-  something to ration per request.
+  Texts come from `Hanguko.Content.speech_texts/0` and dialogue lines from
+  `Hanguko.Content.dialogue_speech_entries/0`, the latter carrying each
+  speaker's voice from the dialogue's Voice Mapping, so every line is
+  pre-rendered in the persona it is heard with. Clips are recorded with
+  `source: :batch`, which keeps this spend out of the monthly on-demand
+  budget: pre-rendering the curriculum is one decision by whoever runs the
+  task, not something to ration per request.
 
   Safe to run repeatedly. Clips are keyed by a hash of their text, provider and
   voice, so a second run has nothing to do and costs nothing. Run it after every
-  content import, and after changing the voice - a new voice is a new key for
-  every phrase, which is a whole regeneration.
+  content import, and after changing a voice - a new voice is a new key for
+  every phrase or dialogue line, which is a whole regeneration.
 
   ## Options
 
@@ -59,14 +62,14 @@ defmodule Mix.Tasks.Hanguko.Audio.Generate do
   end
 
   defp generate(true) do
-    %{texts: missing, characters: characters} = Content.speech_texts() |> Batch.pending()
+    %{texts: missing, characters: characters} = speech_entries() |> Batch.pending()
 
     Mix.shell().info("#{length(missing)} clips to generate, #{characters} characters")
   end
 
   defp generate(_dry_run) do
     summary =
-      Content.speech_texts()
+      speech_entries()
       |> Batch.run(
         on_pending: fn %{texts: missing, characters: characters} ->
           Mix.shell().info("#{length(missing)} clips to generate, #{characters} characters")
@@ -82,6 +85,12 @@ defmodule Mix.Tasks.Hanguko.Audio.Generate do
 
     Mix.shell().info("  #{repaired} repaired")
     report(failed)
+  end
+
+  # Item texts and dialogue lines alike: a plain text is spoken with the
+  # configured voice, a dialogue line with its speaker's.
+  defp speech_entries do
+    Content.speech_texts() ++ Content.dialogue_speech_entries()
   end
 
   defp report([]), do: :ok

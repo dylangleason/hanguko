@@ -73,7 +73,7 @@ defmodule Hanguko.Content.Importer do
             - 집에서 맛있는 음식을 요리합니다.            # shorthand string for korean-only paragraphs
 
   A reading may declare what must be learned before it unlocks, as
-  `dependencies:`:
+  `dependencies:` (the same shape a dialogue's takes):
 
           dependencies:
             items:                # vocabulary items, by key
@@ -83,13 +83,43 @@ defmodule Hanguko.Content.Importer do
             grammar_points:       # grammar point slugs, from any pack
               - ieyo
 
+  A pack may also include dialogues: sequenced conversations between named
+  speakers, each line spoken by its speaker's voice persona:
+
+      dialogues:
+        - slug: at-the-market
+          title: At the Market
+          title_ko: 시장에 가서
+          speakers:                 # the Voice Mapping: speaker id to name and voice
+            minsu:
+              name: 민수
+              voice: ko-KR-Wavenet-A
+            yeseul:
+              name: 예슬
+              voice: ko-KR-Wavenet-B
+          lines:
+            - speaker: minsu        # must name a speaker declared above
+              korean: 안녕하세요! 무엇을 드릴까요?
+              translation: Hello! What would you like?   # optional (also accepts `english:`)
+            - speaker: yeseul
+              korean: 사과 한 킬로 주세요.
+
+  Every line's speaker must be declared in `speakers`, and every speaker
+  declares the text-to-speech `voice` their lines are generated with, so
+  `mix hanguko.audio.generate` speaks each line in the right persona.
+
+  A dialogue may declare what must be learned before it unlocks, as
+  `dependencies:`.
+
   Every declared dependency must resolve against the packs being imported —
   a reference that names nothing is rejected at import time, not left to lock
-  the reading forever at runtime. Resolved dependencies are stored as junction
-  rows (`reading_item_dependencies`, `reading_grammar_dependencies`) whose
-  foreign keys restrict, so curriculum a reading depends on can't be deleted
-  out from under it. Re-importing syncs the rows to what the packs declare,
-  and the rows of a reading that leaves the packs are removed with it.
+  the dialogue or reading forever at runtime. Resolved dependencies are stored
+  as junction rows (`dialogue_item_dependencies`,
+  `dialogue_grammar_dependencies`, `reading_item_dependencies`,
+  `reading_grammar_dependencies`) whose foreign keys restrict, so curriculum a
+  dialogue or reading depends on can't be deleted out from under it.
+  Re-importing syncs the rows to what the packs declare, and the rows of a
+  dialogue or reading that leaves the packs are removed with it.
 
   An item's identity is `"<deck slug>/<key>"`, where `key` defaults to its
   Korean text. Its position is its order in the file, examples last.
@@ -98,8 +128,9 @@ defmodule Hanguko.Content.Importer do
 
     * every pack is validated before anything is written;
     * rows whose content did not change are left untouched;
-    * decks, items, grammar points, and readings that disappeared from the packs are marked `retired`
-      instead of being deleted, so users' review history survives.
+    * decks, items, grammar points, readings, and dialogues that disappeared
+      from the packs are marked `retired` instead of being deleted, so users'
+      review history survives.
 
   The import pipeline runs in four passes:
 
@@ -119,10 +150,10 @@ defmodule Hanguko.Content.Importer do
   @doc """
   Imports every `*.yml` pack under `path` (recursively).
 
-  Returns `{:ok, %{decks: stats, items: stats, grammar_points: stats, readings: stats}}` where each `stats` map counts
-  `:created`, `:updated`, `:unchanged` and `:retired` rows, or
-  `{:error, messages}` with human-readable messages naming the offending
-  file and item. Nothing is written when there are errors.
+  Returns `{:ok, %{decks: stats, items: stats, grammar_points: stats, readings: stats, dialogues: stats}}`
+  where each `stats` map counts `:created`, `:updated`, `:unchanged` and
+  `:retired` rows, or `{:error, messages}` with human-readable messages naming
+  the offending file and item. Nothing is written when there are errors.
   """
   def import_dir(path \\ default_path()) do
     with {:ok, raw_packs} <- Loader.load_dir(path),
@@ -138,7 +169,8 @@ defmodule Hanguko.Content.Importer do
       decks: Queries.all_decks() |> Repo.all() |> Map.new(&{&1.slug, &1}),
       items: Queries.all_items() |> Repo.all() |> Map.new(&{&1.source_key, &1}),
       grammar_points: Queries.all_grammar_points() |> Repo.all() |> Map.new(&{&1.slug, &1}),
-      readings: Queries.all_readings() |> Repo.all() |> Map.new(&{&1.slug, &1})
+      readings: Queries.all_readings() |> Repo.all() |> Map.new(&{&1.slug, &1}),
+      dialogues: Queries.all_dialogues() |> Repo.all() |> Map.new(&{&1.slug, &1})
     }
   end
 end
