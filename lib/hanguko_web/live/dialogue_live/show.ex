@@ -3,10 +3,11 @@ defmodule HangukoWeb.DialogueLive.Show do
   Displays a dialogue for reading and listening comprehension practice.
 
   A dialogue is gated on its dependencies: until every vocabulary item and
-  grammar point it declares is in the learner's Learned State (see
-  `Hanguko.Progress`), the page shows what still needs learning instead of
-  the conversation. A dialogue the learner has already completed stays
-  readable even if a dependency later regresses — completion is permanent.
+  grammar point it declares is in the learner's Learned State, the page
+  shows what still needs learning instead of the conversation. The rule
+  itself — and the permanence of a completion — is `Hanguko.Progress`'s,
+  stated in its moduledoc; the page's half of it lives in
+  `HangukoWeb.Live.ComprehensionCompletion`.
 
   The conversation is rendered line by line, each line wearing its speaker's
   badge — a persona-colored chip naming the speaker — so turn-taking is easy
@@ -35,10 +36,10 @@ defmodule HangukoWeb.DialogueLive.Show do
   """
   use HangukoWeb, :live_view
 
-  alias Hanguko.{Audio, Content, Progress}
-  alias Hanguko.Content.Item
+  alias Hanguko.{Audio, Content}
+  alias HangukoWeb.Live.ComprehensionCompletion
   alias HangukoWeb.Live.PerUserAction
-  import HangukoWeb.StudyComponents, only: [complete_control: 1]
+  import HangukoWeb.StudyComponents, only: [complete_control: 1, locked_panel: 1]
 
   # One color per speaker, assigned by the speaker's place among the
   # dialogue's speakers, so each persona is worn consistently across its
@@ -99,53 +100,7 @@ defmodule HangukoWeb.DialogueLive.Show do
         </header>
 
         <%= if @locked do %>
-          <section
-            id="dialogue-locked"
-            class="mt-6 rounded-box border border-base-300 bg-base-100 p-6"
-          >
-            <div class="flex items-center gap-3">
-              <span
-                class="flex size-10 shrink-0 items-center justify-center rounded-full bg-base-200 text-base-content/60"
-                aria-hidden="true"
-              >
-                <.icon name="hero-lock-closed" class="size-5" />
-              </span>
-              <div>
-                <h2 class="font-semibold">This dialogue is locked</h2>
-                <p class="text-sm text-base-content/60">
-                  Learn the words and grammar it uses and it unlocks on its own.
-                </p>
-              </div>
-            </div>
-
-            <div id="dialogue-dependencies" class="mt-5">
-              <h3 class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
-                What you need first
-              </h3>
-              <ul class="mt-2 space-y-1.5">
-                <li
-                  :for={item <- @unmet.items}
-                  id={"dialogue-dependency-item-#{item.id}"}
-                  class="flex items-baseline gap-2 text-sm"
-                >
-                  <.icon name="hero-academic-cap" class="size-4 shrink-0 text-base-content/40" />
-                  <.korean class="font-medium">{item.korean}</.korean>
-                  <span class="text-base-content/60">
-                    {Enum.join(Item.meanings(item), ", ")}
-                  </span>
-                </li>
-                <li
-                  :for={point <- @unmet.grammar_points}
-                  id={"dialogue-dependency-grammar-#{point.id}"}
-                  class="flex items-baseline gap-2 text-sm"
-                >
-                  <.icon name="hero-academic-cap" class="size-4 shrink-0 text-base-content/40" />
-                  <span class="font-medium">{point.title}</span>
-                  <span class="text-base-content/60">{point.pattern}</span>
-                </li>
-              </ul>
-            </div>
-          </section>
+          <.locked_panel kind="dialogue" unmet={@unmet} />
         <% else %>
           <div :if={@translatable_indices != []} class="mt-4 flex items-center justify-between">
             <button
@@ -211,8 +166,8 @@ defmodule HangukoWeb.DialogueLive.Show do
   def mount(%{"slug" => slug}, _session, socket) do
     scope = socket.assigns.current_scope
     dialogue = Content.get_dialogue_by_slug!(slug)
-    completed = Progress.dialogue_completed?(scope, dialogue)
-    unmet = unmet_for(scope, dialogue)
+    completed = ComprehensionCompletion.completed?(scope, "dialogue", dialogue)
+    unmet = ComprehensionCompletion.unmet_for(scope, "dialogue", dialogue)
 
     translatable =
       dialogue.lines
@@ -243,57 +198,11 @@ defmodule HangukoWeb.DialogueLive.Show do
     PerUserAction.require_scope(socket)
   end
 
-  def handle_event("mark_dialogue_complete", _params, socket) do
-    %{assigns: %{current_scope: scope, dialogue: dialogue}} = socket
+  def handle_event("mark_dialogue_complete", _params, socket),
+    do: ComprehensionCompletion.mark_complete(socket, "dialogue", socket.assigns.dialogue)
 
-    cond do
-      locked?(scope, dialogue) ->
-        {:noreply,
-         put_flash(socket, :error, "This dialogue is locked until you've learned what it uses.")}
-
-      true ->
-        case Progress.mark_dialogue_complete(scope, dialogue, DateTime.utc_now(:second)) do
-          {:ok, _} ->
-            {:noreply,
-             socket
-             |> assign(:completed, true)
-             |> put_flash(:info, "Dialogue marked as complete.")}
-
-          {:error, _changeset} ->
-            {:noreply, put_flash(socket, :error, "Could not mark the dialogue complete.")}
-        end
-    end
-  end
-
-  def handle_event("unmark_dialogue_complete", _params, socket) do
-    %{assigns: %{current_scope: scope, dialogue: dialogue}} = socket
-
-    case Progress.unmark_dialogue_complete(scope, dialogue) do
-      {:ok, _} ->
-        {:noreply,
-         socket
-         |> assign(:completed, false)
-         # Without the completion the lock applies again, if dependencies
-         # are still unmet.
-         |> assign(:unmet, unmet_for(scope, dialogue))
-         |> assign(:locked, locked?(scope, dialogue))
-         |> put_flash(:info, "Dialogue completion removed.")}
-
-      {:error, _} ->
-        {:noreply, put_flash(socket, :error, "Could not remove the dialogue completion.")}
-    end
-  end
-
-  # A dialogue is locked while any dependency is outside the Learned State,
-  # unless the learner has already completed it: completed dialogues stay
-  # readable even when a dependency later regresses.
-  defp locked?(scope, dialogue) do
-    not Progress.dialogue_completed?(scope, dialogue) and unmet_for(scope, dialogue).unmet?
-  end
-
-  defp unmet_for(scope, dialogue) do
-    Progress.unmet_dialogue_dependencies(scope, [dialogue]) |> Map.fetch!(dialogue.id)
-  end
+  def handle_event("unmark_dialogue_complete", _params, socket),
+    do: ComprehensionCompletion.unmark_complete(socket, "dialogue", socket.assigns.dialogue)
 
   # The stored clip of every line, by line position. A clip's key includes
   # the voice, so the lookup goes out once per distinct speaker voice rather

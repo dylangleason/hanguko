@@ -1221,14 +1221,14 @@ defmodule Hanguko.Content.ImporterTest do
         minsu:
           name: 민수
           voice: ko-KR-Wavenet-A
-        yejsl:
+        yeseul:
           name: 예슬
           voice: ko-KR-Wavenet-B
       lines:
         - speaker: minsu
           korean: 안녕하세요! 사과를 드릴까요?
           translation: Hello! Shall I offer you an apple?
-        - speaker: yejsl
+        - speaker: yeseul
           korean: 네, 주세요.
           english: Yes, please.
   """
@@ -1251,7 +1251,7 @@ defmodule Hanguko.Content.ImporterTest do
     # The Voice Mapping: each speaker's display name and TTS voice.
     assert dialogue.speakers == %{
              "minsu" => %{"name" => "민수", "voice" => "ko-KR-Wavenet-A"},
-             "yejsl" => %{"name" => "예슬", "voice" => "ko-KR-Wavenet-B"}
+             "yeseul" => %{"name" => "예슬", "voice" => "ko-KR-Wavenet-B"}
            }
 
     # Lines keep their order, speaker, Korean text, and translation; the
@@ -1263,7 +1263,7 @@ defmodule Hanguko.Content.ImporterTest do
                "translation" => "Hello! Shall I offer you an apple?"
              },
              %{
-               "speaker" => "yejsl",
+               "speaker" => "yeseul",
                "korean" => "네, 주세요.",
                "translation" => "Yes, please."
              }
@@ -1441,14 +1441,14 @@ defmodule Hanguko.Content.ImporterTest do
         lines:
           - speaker: minsu
             korean: 안녕하세요.
-          - speaker: yejsl
+          - speaker: yeseul
             korean: 반갑습니다.
     """
 
     write_packs(dir, %{"daily_life.yml" => pack})
     assert {:error, errors} = Importer.import_dir(dir)
 
-    assert "daily_life.yml: dialogue 1 (undeclared): lines speaker \"yejsl\" is not declared in speakers" in errors
+    assert "daily_life.yml: dialogue 1 (undeclared): lines speaker \"yeseul\" is not declared in speakers" in errors
   end
 
   @tag :tmp_dir

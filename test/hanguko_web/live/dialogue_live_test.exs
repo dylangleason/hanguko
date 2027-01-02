@@ -11,7 +11,7 @@ defmodule HangukoWeb.DialogueLiveTest do
 
   @speakers %{
     "minsu" => %{"name" => "민수", "voice" => "voice-a"},
-    "yejsl" => %{"name" => "예슬", "voice" => "voice-b"}
+    "yeseul" => %{"name" => "예슬", "voice" => "voice-b"}
   }
 
   setup do
@@ -30,8 +30,8 @@ defmodule HangukoWeb.DialogueLiveTest do
             "translation" => "Hello! Shall I offer you some fruit?"
           },
           %{
-            "speaker" => "yejsl",
-            "korean" => "네, 사과 한 킬 주세요.",
+            "speaker" => "yeseul",
+            "korean" => "네, 사과 한 킬로 주세요.",
             "translation" => "Yes, please give me one kilo of apples."
           },
           %{"speaker" => "minsu", "korean" => "여기 있습니다.", "translation" => "Here you are."}
@@ -53,7 +53,7 @@ defmodule HangukoWeb.DialogueLiveTest do
       assert has_element?(view, "#dialogue-title", "Market Chat")
       assert has_element?(view, "#dialogue-title-ko", "시장 대화")
       assert has_element?(view, "#dialogue-line-0", "안녕하세요! 과일을 드릴까요?")
-      assert has_element?(view, "#dialogue-line-1", "네, 사과 한 킬 주세요.")
+      assert has_element?(view, "#dialogue-line-1", "네, 사과 한 킬로 주세요.")
       assert has_element?(view, "#dialogue-line-2", "여기 있습니다.")
       assert has_element?(view, "#back-to-deck[href='/decks/#{deck.slug}']")
     end
@@ -78,6 +78,27 @@ defmodule HangukoWeb.DialogueLiveTest do
       assert has_element?(view, "#speaker-badge-0", "민수")
       assert has_element?(view, "#speaker-badge-1", "예슬")
       assert has_element?(view, "#speaker-badge-2", "민수")
+    end
+
+    test "speakers wear distinct persona colors, consistently across their lines", %{
+      conn: conn,
+      dialogue: dialogue
+    } do
+      {:ok, view, _html} = live(conn, ~p"/dialogues/#{dialogue.slug}")
+
+      badge_class = fn index ->
+        view
+        |> element("#speaker-badge-#{index}")
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.attribute("class")
+        |> hd()
+      end
+
+      # The color follows the speaker, not the line: the two speakers never
+      # share one, and 민수's two lines wear the same one.
+      refute badge_class.(0) == badge_class.(1)
+      assert badge_class.(0) == badge_class.(2)
     end
 
     test "toggles translations on and off across the dialogue", %{conn: conn, dialogue: dialogue} do
@@ -114,7 +135,7 @@ defmodule HangukoWeb.DialogueLiveTest do
               "korean" => "첫 번째 문장입니다.",
               "translation" => "First sentence."
             },
-            %{"speaker" => "yejsl", "korean" => "두 번째 문장에는 번역이 없습니다."},
+            %{"speaker" => "yeseul", "korean" => "두 번째 문장에는 번역이 없습니다."},
             %{"speaker" => "minsu", "korean" => "세 번째 문장입니다.", "translation" => "Third sentence."}
           ]
         )
@@ -139,7 +160,7 @@ defmodule HangukoWeb.DialogueLiveTest do
           speakers: @speakers,
           lines: [
             %{"speaker" => "minsu", "korean" => "한국어로만 된 대화입니다."},
-            %{"speaker" => "yejsl", "korean" => "번역이 없습니다."}
+            %{"speaker" => "yeseul", "korean" => "번역이 없습니다."}
           ]
         )
 
@@ -159,7 +180,7 @@ defmodule HangukoWeb.DialogueLiveTest do
       dialogue: dialogue
     } do
       minsu_clip = clip_fixture("안녕하세요! 과일을 드릴까요?", voice: "voice-a")
-      yejsl_clip = clip_fixture("네, 사과 한 킬 주세요.", voice: "voice-b")
+      yeseul_clip = clip_fixture("네, 사과 한 킬로 주세요.", voice: "voice-b")
 
       {:ok, view, _html} = live(conn, ~p"/dialogues/#{dialogue.slug}")
 
@@ -170,7 +191,7 @@ defmodule HangukoWeb.DialogueLiveTest do
 
       assert has_element?(
                view,
-               "#line-1-speak[data-text='네, 사과 한 킬 주세요.'][data-audio='#{Local.url(yejsl_clip.storage_path)}']"
+               "#line-1-speak[data-text='네, 사과 한 킬로 주세요.'][data-audio='#{Local.url(yeseul_clip.storage_path)}']"
              )
     end
 
@@ -219,14 +240,14 @@ defmodule HangukoWeb.DialogueLiveTest do
             minsu:
               name: 민수
               voice: ko-KR-Wavenet-A
-            yejsl:
+            yeseul:
               name: 예슬
               voice: ko-KR-Wavenet-B
           lines:
             - speaker: minsu
               korean: 안녕하세요! 아침이에요.
               translation: Hello! It's morning.
-            - speaker: yejsl
+            - speaker: yeseul
               korean: 좋은 아침이에요.
       """
 

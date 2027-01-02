@@ -126,25 +126,25 @@ dialogues:
       minsu:
         name: 민수
         voice: ko-KR-Wavenet-A
-      yejsl:
+      yeseul:
         name: 예슬
         voice: ko-KR-Wavenet-B
     lines:
       - speaker: minsu
         korean: 안녕하세요! 과일을 드릴까요?
         translation: Hello! Shall I offer you some fruit?
-      - speaker: yejsl
-        korean: 네, 사과 한 킬 주세요.
+      - speaker: yeseul
+        korean: 네, 사과 한 킬로 주세요.
         translation: Yes, please give me one kilo of apples.
       - speaker: minsu
         korean: 여기 있습니다. 뭘 더 드릴까요?
         translation: Here you are. What else shall I give you?
-      - speaker: yejsl
+      - speaker: yeseul
         korean: 계란하고 우유도 주세요.
         translation: Eggs and milk too, please.
       - speaker: minsu
         korean: 네, 알겠습니다. 여기 계란하고 우유입니다.
         translation: Very well. Here are your eggs and milk.
-      - speaker: yejsl
+      - speaker: yeseul
         korean: 감사합니다!
         translation: Thank you!

@@ -48,17 +48,18 @@ defmodule Hanguko.Audio.BatchTest do
     test "is empty when every text already has a clip" do
       clip_fixture("어머니")
 
-      assert %{texts: [], characters: 0} == Batch.pending(["어머니"])
+      assert %{texts: [], characters: 0, entries: []} == Batch.pending(["어머니"])
     end
 
     test "counts a text once when it is given twice" do
-      assert %{texts: ["어머니"], characters: 3} == Batch.pending(["어머니", "어머니"])
+      assert %{texts: ["어머니"], characters: 3, entries: [{"어머니", []}]} ==
+               Batch.pending(["어머니", "어머니"])
     end
 
     # One clip serves both spellings, since the key is derived from the
     # canonical form, so counting them separately would overstate the spend.
     test "counts two spellings of one text once" do
-      assert %{texts: ["안녕 하세요"], characters: 6} ==
+      assert %{texts: ["안녕 하세요"], characters: 6, entries: [{"안녕 하세요", []}]} ==
                Batch.pending(["안녕 하세요", "안녕  하세요"])
     end
 
@@ -69,7 +70,7 @@ defmodule Hanguko.Audio.BatchTest do
     end
 
     test "is empty when audio is disabled" do
-      assert %{texts: [], characters: 0} == Batch.pending(["어머니"], provider: nil)
+      assert %{texts: [], characters: 0, entries: []} == Batch.pending(["어머니"], provider: nil)
     end
   end
 
@@ -345,6 +346,30 @@ defmodule Hanguko.Audio.BatchTest do
                Batch.run(entries)
 
       assert_received {Fake, :synthesize, "안녕하세요", @voice_a}
+    end
+
+    # The entries `pending/2` reports keep their options, so they can be handed
+    # straight back to `generate/2` as `:missing` - and a voice-mapped entry
+    # stays matched to its own voice's clip on the way back in, rather than
+    # silently counted as already stored.
+    test "pending's entries feed straight back into generate as :missing" do
+      entries = [{"안녕하세요", [voice: @voice_a]}, {"안녕하세요", [voice: @voice_b]}]
+
+      %{entries: missing} = Batch.pending(entries)
+
+      assert %{generated: 2, skipped: 0, failed: []} = Batch.generate(entries, missing: missing)
+
+      assert_received {Fake, :synthesize, "안녕하세요", @voice_a}
+      assert_received {Fake, :synthesize, "안녕하세요", @voice_b}
+    end
+
+    test "repair re-synthesizes a voice-mapped clip in the voice it records" do
+      clip = clip_fixture("아버지", voice: @voice_a)
+
+      assert %{repaired: 1, failed: []} = Batch.repair()
+
+      assert_received {Fake, :synthesize, "아버지", @voice_a}
+      assert {:ok, _} = clip.storage_path |> Local.full_path() |> File.read()
     end
   end
 

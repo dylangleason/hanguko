@@ -11,11 +11,11 @@ defmodule Hanguko.Content.DialogueTest do
     position: 1,
     speakers: %{
       "minsu" => %{"name" => "민수", "voice" => "ko-KR-Wavenet-A"},
-      "yejsl" => %{"name" => "예슬", "voice" => "ko-KR-Wavenet-B"}
+      "yeseul" => %{"name" => "예슬", "voice" => "ko-KR-Wavenet-B"}
     },
     lines: [
       %{"speaker" => "minsu", "korean" => "안녕하세요!", "translation" => "Hello!"},
-      %{"speaker" => "yejsl", "korean" => "반갑습니다.", "translation" => nil}
+      %{"speaker" => "yeseul", "korean" => "반갑습니다.", "translation" => nil}
     ]
   }
 

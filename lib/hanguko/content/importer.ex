@@ -94,15 +94,15 @@ defmodule Hanguko.Content.Importer do
             minsu:
               name: 민수
               voice: ko-KR-Wavenet-A
-            yejsl:
+            yeseul:
               name: 예슬
               voice: ko-KR-Wavenet-B
           lines:
             - speaker: minsu        # must name a speaker declared above
               korean: 안녕하세요! 무엇을 드릴까요?
               translation: Hello! What would you like?   # optional (also accepts `english:`)
-            - speaker: yejsl
-              korean: 사과 한 킬 주세요.
+            - speaker: yeseul
+              korean: 사과 한 킬로 주세요.
 
   Every line's speaker must be declared in `speakers`, and every speaker
   declares the text-to-speech `voice` their lines are generated with, so

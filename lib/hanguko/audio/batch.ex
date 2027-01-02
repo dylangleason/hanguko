@@ -16,9 +16,11 @@ defmodule Hanguko.Audio.Batch do
   of `Hanguko.Audio` options for that entry's clip — in practice a dialogue
   speaker's `:voice`, so one batch can pre-render a dialogue with every line
   in the voice its speaker speaks with. An entry's options are merged over the
-  options passed to the batch itself. Two entries are one clip when their
-  texts canonicalize alike under the same options: the same text under another
-  voice is another clip.
+  options passed to the batch itself, and the merge is honored everywhere an
+  entry's clip is worked out: synthesis, de-duplication, and the check for
+  which entries are missing. Two entries are one clip when their texts
+  canonicalize alike under the same options: the same text under another voice
+  is another clip.
 
   Nothing here raises on a failed clip. One text that the provider refuses
   shouldn't abandon the other two hundred, so failures are collected and
@@ -31,22 +33,27 @@ defmodule Hanguko.Audio.Batch do
 
   @doc """
   Returns what `generate/2` would synthesize for `entries`, as
-  `%{texts: [text], characters: n}`.
+  `%{texts: [text], characters: n, entries: [{text, opts}]}`.
 
   This is what `--dry-run` prints and what a real run prints before it starts,
   so the decision to spend is made against a number rather than a hope. The
-  texts are those with no clip yet, found in one query per distinct voice with
-  `Hanguko.Audio.urls_for/2`; `characters` counts them the way the provider
-  bills and the monthly budget sums, over the canonical form. De-duplication
-  goes by the clip key - the canonical form under the options that key the
-  clip - so two spellings differing only in spacing or Unicode normalization
-  are one text here: one clip serves both, and counting them separately would
-  overstate the spend and buy the clip twice.
+  texts are those with no clip yet, found in one query per distinct set of
+  entry options with `Hanguko.Audio.urls_for/2`; `characters` counts them the
+  way the provider bills and the monthly budget sums, over the canonical form.
+  De-duplication goes by the clip key - the canonical form under the options
+  that key the clip - so two spellings differing only in spacing or Unicode
+  normalization are one text here: one clip serves both, and counting them
+  separately would overstate the spend and buy the clip twice.
 
-  Returns `%{texts: [], characters: 0}` when audio is disabled, since no text
-  can be matched to a clip without a provider to key it by. A caller that
-  wants to tell "nothing to do" from "switched off" checks the provider
-  itself.
+  `:entries` are the missing entries themselves, `{text, opts}` pairs whose
+  options key their clip, so a caller can hand them straight back to
+  `generate/2` as `:missing` without re-deriving them - a voice-mapped entry
+  stays matched to its own voice's clip on the way back in.
+
+  Returns `%{texts: [], characters: 0, entries: []}` when audio is disabled,
+  since no text can be matched to a clip without a provider to key it by. A
+  caller that wants to tell "nothing to do" from "switched off" checks the
+  provider itself.
 
   Takes the same `:provider`, `:voice` and `:storage` options as
   `Hanguko.Audio.clip_key/2`.
@@ -56,9 +63,9 @@ defmodule Hanguko.Audio.Batch do
       missing = entries |> normalize() |> dedupe(opts) |> missing_entries(opts)
       texts = texts_of(missing)
 
-      %{texts: texts, characters: characters(texts)}
+      %{texts: texts, characters: characters(texts), entries: missing}
     else
-      %{texts: [], characters: 0}
+      %{texts: [], characters: 0, entries: []}
     end
   end
 
@@ -85,10 +92,10 @@ defmodule Hanguko.Audio.Batch do
   Options: those of `Hanguko.Audio.ensure_clip/2`, plus
 
     * `:max_concurrency` - how many texts to synthesize at once
-    * `:missing` - precomputed list of missing entries from `pending/2`,
-      skipping the check for already-stored clips. Entries passed here are
-      matched by clip key, so a `{text, opts}` pair only matches an entry
-      whose options key the same clip
+    * `:missing` - precomputed list of missing entries from `pending/2`'s
+      `:entries`, skipping the check for already-stored clips. Entries passed
+      here are matched by clip key, so a `{text, opts}` pair only matches an
+      entry whose options key the same clip
   """
   def generate(entries, opts \\ []) do
     if Audio.enabled?(opts) do
@@ -105,7 +112,10 @@ defmodule Hanguko.Audio.Batch do
       texts =
         entries
         |> normalize()
-        |> Enum.uniq_by(fn {text, _entry_opts} -> Audio.canonical(text) end)
+        # One entry per text and options: the same rule the enabled branch
+        # keys clips by, with the voice included, so a text under two voices
+        # is reported as the two clips it is.
+        |> Enum.uniq_by(fn {text, entry_opts} -> {Audio.canonical(text), entry_opts} end)
 
       %{generated: 0, skipped: 0, failed: Enum.map(texts, &{elem(&1, 0), :disabled})}
     end
@@ -148,8 +158,11 @@ defmodule Hanguko.Audio.Batch do
 
   Repair is idempotent because keys are content-addressed: the same text gives
   the same key and the same path, so a file that was fine is rewritten with the
-  same bytes. Clips recorded under another provider or voice are left alone;
-  see `Hanguko.Audio.orphaned_clips/1`.
+  same bytes. Each clip is re-synthesized in the voice it was recorded with -
+  that voice is part of its key and of how its lines are heard, dialogue lines
+  included - so a voice-mapped clip is repaired like any other. Clips recorded
+  by another provider are left alone; this configuration cannot reproduce
+  their key. See `Hanguko.Audio.orphaned_clips/1`.
 
   Takes the same options as `generate/2`.
   """
@@ -157,7 +170,9 @@ defmodule Hanguko.Audio.Batch do
     {repaired, failed} =
       opts
       |> Audio.orphaned_clips()
-      |> tally(opts, fn clip -> {clip.text, Audio.rewrite_clip(clip, opts)} end)
+      |> tally(opts, fn clip ->
+        {clip.text, Audio.rewrite_clip(clip, Keyword.put(opts, :voice, clip.voice))}
+      end)
 
     %{repaired: repaired, failed: failed}
   end
@@ -182,25 +197,25 @@ defmodule Hanguko.Audio.Batch do
   defp clip_key({text, entry_opts}, opts),
     do: Audio.clip_key(text, Keyword.merge(opts, entry_opts))
 
-  # The entries whose clip is not stored yet. A clip's key includes the voice,
-  # so the lookup goes out once per distinct voice rather than once per entry.
+  # The entries whose clip is not stored yet. A clip's key includes its
+  # options, so the lookup goes out once per distinct set of merged options
+  # rather than once per entry - and it is the merged options that key the
+  # clip, so a per-entry option of any kind is honored here, exactly as it is
+  # for synthesis and de-duplication.
   defp missing_entries(entries, opts) do
-    stored_by_voice =
+    stored_by_opts =
       entries
-      |> Enum.group_by(&voice_of/1)
-      |> Map.new(fn {voice, grouped} ->
-        {voice, Audio.urls_for(texts_of(grouped), voice_opts(opts, voice))}
+      |> Enum.group_by(&entry_opts(&1, opts))
+      |> Map.new(fn {opts, grouped} ->
+        {opts, Audio.urls_for(texts_of(grouped), opts)}
       end)
 
     Enum.reject(entries, fn entry ->
-      Map.has_key?(Map.fetch!(stored_by_voice, voice_of(entry)), elem(entry, 0))
+      Map.has_key?(Map.fetch!(stored_by_opts, entry_opts(entry, opts)), elem(entry, 0))
     end)
   end
 
-  defp voice_of({_text, entry_opts}), do: Keyword.get(entry_opts, :voice)
-
-  defp voice_opts(opts, nil), do: opts
-  defp voice_opts(opts, voice), do: Keyword.put(opts, :voice, voice)
+  defp entry_opts({_text, entry_opts}, opts), do: Keyword.merge(opts, entry_opts)
 
   defp resolve_missing(entries, opts) do
     case Keyword.pop(opts, :missing) do

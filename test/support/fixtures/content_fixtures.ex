@@ -142,11 +142,11 @@ defmodule Hanguko.ContentFixtures do
         position: n,
         speakers: %{
           "minsu" => %{"name" => "민수", "voice" => "voice-a"},
-          "yejsl" => %{"name" => "예슬", "voice" => "voice-b"}
+          "yeseul" => %{"name" => "예슬", "voice" => "voice-b"}
         },
         lines: [
           %{"speaker" => "minsu", "korean" => "안녕하세요!", "translation" => "Hello!"},
-          %{"speaker" => "yejsl", "korean" => "반갑습니다.", "translation" => "Nice to meet you."}
+          %{"speaker" => "yeseul", "korean" => "반갑습니다.", "translation" => "Nice to meet you."}
         ]
       })
 

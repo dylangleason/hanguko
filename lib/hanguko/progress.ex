@@ -182,7 +182,26 @@ defmodule Hanguko.Progress do
     user_id |> Queries.card_counts(@mature_stability_days) |> Repo.one()
   end
 
-  ## Reading Completions
+  ## Completions
+
+  # The two completion tables are the same shape - one row per learner and
+  # piece of comprehension material - so the CRUD below is written once and
+  # parameterized by the material's kind, which names the schema, the
+  # material's own id column in it, and the queries over it.
+  @completion_specs %{
+    reading: %{
+      schema: ReadingCompletion,
+      material_field: :reading_id,
+      by_id: &Queries.reading_completion/2,
+      completed_ids: &Queries.completed_reading_ids/1
+    },
+    dialogue: %{
+      schema: DialogueCompletion,
+      material_field: :dialogue_id,
+      by_id: &Queries.dialogue_completion/2,
+      completed_ids: &Queries.completed_dialogue_ids/1
+    }
+  }
 
   @doc """
   Marks a reading as completed for the scope's user at `now`.
@@ -199,9 +218,32 @@ defmodule Hanguko.Progress do
   def mark_reading_complete(nil, _reading, _now), do: {:error, :unauthenticated}
 
   def mark_reading_complete(%Scope{user: user}, reading, now) do
-    %ReadingCompletion{user_id: user.id, reading_id: reading_id(reading)}
-    |> ReadingCompletion.changeset(%{completed_at: now})
-    |> Repo.insert()
+    mark_complete(user, :reading, material_id(reading), now)
+  end
+
+  @doc """
+  Marks a dialogue as completed for the scope's user at `now`.
+
+  `dialogue` is a `%Hanguko.Content.Dialogue{}` or its id. `now` is when the
+  dialogue was completed and defaults to the current time.
+
+  Returns `{:ok, dialogue_completion}` on success, `{:error, changeset}` on
+  validation or database errors, or `{:error, :unauthenticated}` for a `nil`
+  scope.
+  """
+  def mark_dialogue_complete(scope, dialogue, now \\ DateTime.utc_now(:second))
+
+  def mark_dialogue_complete(nil, _dialogue, _now), do: {:error, :unauthenticated}
+
+  def mark_dialogue_complete(%Scope{user: user}, dialogue, now) do
+    mark_complete(user, :dialogue, material_id(dialogue), now)
+  end
+
+  defp mark_complete(user, kind, material_id, now) do
+    %{schema: schema, material_field: field} = @completion_specs[kind]
+
+    completion = struct(schema, Map.put(%{user_id: user.id}, field, material_id))
+    apply(schema, :changeset, [completion, %{completed_at: now}]) |> Repo.insert()
   end
 
   @doc """
@@ -213,9 +255,24 @@ defmodule Hanguko.Progress do
   def get_reading_completion(nil, _reading), do: nil
 
   def get_reading_completion(%Scope{user: user}, reading) do
-    user.id
-    |> Queries.reading_completion(reading_id(reading))
-    |> Repo.one()
+    get_completion(user, :reading, material_id(reading))
+  end
+
+  @doc """
+  Returns the dialogue completion record for the scope's user and `dialogue`,
+  or `nil` if not completed or the scope is `nil`.
+
+  `dialogue` is a `%Hanguko.Content.Dialogue{}` or its id.
+  """
+  def get_dialogue_completion(nil, _dialogue), do: nil
+
+  def get_dialogue_completion(%Scope{user: user}, dialogue) do
+    get_completion(user, :dialogue, material_id(dialogue))
+  end
+
+  defp get_completion(user, kind, material_id) do
+    %{by_id: query} = @completion_specs[kind]
+    query.(user.id, material_id) |> Repo.one()
   end
 
   @doc """
@@ -227,9 +284,24 @@ defmodule Hanguko.Progress do
   def reading_completed?(nil, _reading), do: false
 
   def reading_completed?(%Scope{user: user}, reading) do
-    user.id
-    |> Queries.reading_completion(reading_id(reading))
-    |> Repo.exists?()
+    completed?(user, :reading, material_id(reading))
+  end
+
+  @doc """
+  Returns `true` if the scope's user has completed `dialogue`, or `false` for
+  an anonymous visitor or an uncompleted dialogue.
+
+  `dialogue` is a `%Hanguko.Content.Dialogue{}` or its id.
+  """
+  def dialogue_completed?(nil, _dialogue), do: false
+
+  def dialogue_completed?(%Scope{user: user}, dialogue) do
+    completed?(user, :dialogue, material_id(dialogue))
+  end
+
+  defp completed?(user, kind, material_id) do
+    %{by_id: query} = @completion_specs[kind]
+    query.(user.id, material_id) |> Repo.exists?()
   end
 
   @doc """
@@ -239,9 +311,22 @@ defmodule Hanguko.Progress do
   def list_completed_reading_ids(nil), do: []
 
   def list_completed_reading_ids(%Scope{user: user}) do
-    user.id
-    |> Queries.completed_reading_ids()
-    |> Repo.all()
+    list_completed_ids(user, :reading)
+  end
+
+  @doc """
+  Returns a list of dialogue IDs that the scope's user has completed.
+  Anonymous visitors have completed nothing.
+  """
+  def list_completed_dialogue_ids(nil), do: []
+
+  def list_completed_dialogue_ids(%Scope{user: user}) do
+    list_completed_ids(user, :dialogue)
+  end
+
+  defp list_completed_ids(user, kind) do
+    %{completed_ids: query} = @completion_specs[kind]
+    query.(user.id) |> Repo.all()
   end
 
   @doc """
@@ -254,14 +339,35 @@ defmodule Hanguko.Progress do
   def unmark_reading_complete(nil, _reading), do: {:error, :unauthenticated}
 
   def unmark_reading_complete(%Scope{user: user}, reading) do
-    {count, _} = Repo.delete_all(Queries.reading_completion(user.id, reading_id(reading)))
+    unmark_complete(user, :reading, material_id(reading))
+  end
+
+  @doc """
+  Removes a dialogue completion record for `dialogue`, which is a
+  `%Hanguko.Content.Dialogue{}` or its id.
+
+  Returns `{:ok, count}` where `count` is the number of deleted rows (0 or 1),
+  or `{:error, :unauthenticated}` for a `nil` scope.
+  """
+  def unmark_dialogue_complete(nil, _dialogue), do: {:error, :unauthenticated}
+
+  def unmark_dialogue_complete(%Scope{user: user}, dialogue) do
+    unmark_complete(user, :dialogue, material_id(dialogue))
+  end
+
+  defp unmark_complete(user, kind, material_id) do
+    %{by_id: query} = @completion_specs[kind]
+    {count, _} = Repo.delete_all(query.(user.id, material_id))
     {:ok, count}
   end
 
-  defp reading_id(%Reading{id: reading_id}), do: reading_id
-  defp reading_id(reading_id) when is_integer(reading_id), do: reading_id
+  # A reading or a dialogue, or either's id: what the completion tables
+  # record about it is the same either way.
+  defp material_id(%Reading{id: id}), do: id
+  defp material_id(%Dialogue{id: id}), do: id
+  defp material_id(id) when is_integer(id), do: id
 
-  ## Reading unlocks
+  ## Unlocks
 
   @doc """
   For each of `readings`, the dependencies that are not yet in the scope's
@@ -279,31 +385,70 @@ defmodule Hanguko.Progress do
   An anonymous visitor has learned nothing, so every dependency of theirs is
   unmet and only dependency-free readings are unlocked for them.
   """
-  def unmet_reading_dependencies(scope, readings) do
-    user_id = user_id(scope)
-    reading_ids = Enum.map(readings, & &1.id)
+  def unmet_reading_dependencies(scope, readings),
+    do:
+      unmet_dependencies(
+        scope,
+        readings,
+        &Queries.unmet_item_dependencies/2,
+        &Queries.unmet_grammar_dependencies/2
+      )
 
-    items_by_reading =
+  @doc """
+  For each of `dialogues`, the dependencies that are not yet in the scope's
+  user's **Learned State**: a map of dialogue id to
+  `%{unmet?: boolean, items: [%Item{}], grammar_points: [%GrammarPoint{}]}`.
+
+  `unmet?` is true when at least one dependency is missing; the two lists
+  name what is missing. A dialogue whose dependencies are all met — or that
+  declares none — has `unmet?: false` and two empty lists.
+
+  A vocabulary dependency is met when the user owns a card for the item in
+  `review` or `relearning` state; a grammar dependency is met when a
+  `grammar_progress` row exists for the point.
+
+  An anonymous visitor has learned nothing, so every dependency of theirs is
+  unmet and only dependency-free dialogues are unlocked for them.
+  """
+  def unmet_dialogue_dependencies(scope, dialogues),
+    do:
+      unmet_dependencies(
+        scope,
+        dialogues,
+        &Queries.unmet_dialogue_item_dependencies/2,
+        &Queries.unmet_dialogue_grammar_dependencies/2
+      )
+
+  # The shape both unlock evaluations share: the user's unmet item and grammar
+  # dependencies of each piece of material, grouped by the material's id, with
+  # the `unmet?` flag derived from them. The two kinds differ only in the
+  # queries they are passed, so the grouping lives once.
+  defp unmet_dependencies(scope, materials, item_deps_query, grammar_deps_query) do
+    user_id = user_id(scope)
+    material_ids = Enum.map(materials, & &1.id)
+
+    items_by_material =
       user_id
-      |> Queries.unmet_item_dependencies(reading_ids)
+      |> item_deps_query.(material_ids)
       |> Repo.all()
-      |> Enum.group_by(fn {reading_id, _item} -> reading_id end, fn {_reading_id, item} ->
+      |> Enum.group_by(fn {material_id, _item} -> material_id end, fn {_material_id, item} ->
         item
       end)
 
-    grammar_by_reading =
+    grammar_by_material =
       user_id
-      |> Queries.unmet_grammar_dependencies(reading_ids)
+      |> grammar_deps_query.(material_ids)
       |> Repo.all()
-      |> Enum.group_by(fn {reading_id, _point} -> reading_id end, fn {_reading_id, point} ->
-        point
-      end)
+      |> Enum.group_by(
+        fn {material_id, _point} -> material_id end,
+        fn {_material_id, point} -> point end
+      )
 
-    Map.new(readings, fn reading ->
-      items = Map.get(items_by_reading, reading.id, [])
-      grammar_points = Map.get(grammar_by_reading, reading.id, [])
+    Map.new(materials, fn material ->
+      items = Map.get(items_by_material, material.id, [])
+      grammar_points = Map.get(grammar_by_material, material.id, [])
 
-      {reading.id,
+      {material.id,
        %{
          unmet?: items != [] or grammar_points != [],
          items: items,
@@ -331,136 +476,6 @@ defmodule Hanguko.Progress do
     |> user_id()
     |> Queries.ready_to_read()
     |> Repo.all()
-  end
-
-  ## Dialogue Completions
-
-  @doc """
-  Marks a dialogue as completed for the scope's user at `now`.
-
-  `dialogue` is a `%Hanguko.Content.Dialogue{}` or its id. `now` is when the
-  dialogue was completed and defaults to the current time.
-
-  Returns `{:ok, dialogue_completion}` on success, `{:error, changeset}` on
-  validation or database errors, or `{:error, :unauthenticated}` for a `nil`
-  scope.
-  """
-  def mark_dialogue_complete(scope, dialogue, now \\ DateTime.utc_now(:second))
-
-  def mark_dialogue_complete(nil, _dialogue, _now), do: {:error, :unauthenticated}
-
-  def mark_dialogue_complete(%Scope{user: user}, dialogue, now) do
-    %DialogueCompletion{user_id: user.id, dialogue_id: dialogue_id(dialogue)}
-    |> DialogueCompletion.changeset(%{completed_at: now})
-    |> Repo.insert()
-  end
-
-  @doc """
-  Returns the dialogue completion record for the scope's user and `dialogue`,
-  or `nil` if not completed or the scope is `nil`.
-
-  `dialogue` is a `%Hanguko.Content.Dialogue{}` or its id.
-  """
-  def get_dialogue_completion(nil, _dialogue), do: nil
-
-  def get_dialogue_completion(%Scope{user: user}, dialogue) do
-    user.id
-    |> Queries.dialogue_completion(dialogue_id(dialogue))
-    |> Repo.one()
-  end
-
-  @doc """
-  Returns `true` if the scope's user has completed `dialogue`, or `false` for
-  an anonymous visitor or an uncompleted dialogue.
-
-  `dialogue` is a `%Hanguko.Content.Dialogue{}` or its id.
-  """
-  def dialogue_completed?(nil, _dialogue), do: false
-
-  def dialogue_completed?(%Scope{user: user}, dialogue) do
-    user.id
-    |> Queries.dialogue_completion(dialogue_id(dialogue))
-    |> Repo.exists?()
-  end
-
-  @doc """
-  Returns a list of dialogue IDs that the scope's user has completed.
-  Anonymous visitors have completed nothing.
-  """
-  def list_completed_dialogue_ids(nil), do: []
-
-  def list_completed_dialogue_ids(%Scope{user: user}) do
-    user.id
-    |> Queries.completed_dialogue_ids()
-    |> Repo.all()
-  end
-
-  @doc """
-  Removes a dialogue completion record for `dialogue`, which is a
-  `%Hanguko.Content.Dialogue{}` or its id.
-
-  Returns `{:ok, count}` where `count` is the number of deleted rows (0 or 1),
-  or `{:error, :unauthenticated}` for a `nil` scope.
-  """
-  def unmark_dialogue_complete(nil, _dialogue), do: {:error, :unauthenticated}
-
-  def unmark_dialogue_complete(%Scope{user: user}, dialogue) do
-    {count, _} = Repo.delete_all(Queries.dialogue_completion(user.id, dialogue_id(dialogue)))
-    {:ok, count}
-  end
-
-  defp dialogue_id(%Dialogue{id: dialogue_id}), do: dialogue_id
-  defp dialogue_id(dialogue_id) when is_integer(dialogue_id), do: dialogue_id
-
-  ## Dialogue unlocks
-
-  @doc """
-  For each of `dialogues`, the dependencies that are not yet in the scope's
-  user's **Learned State**: a map of dialogue id to
-  `%{unmet?: boolean, items: [%Item{}], grammar_points: [%GrammarPoint{}]}`.
-
-  `unmet?` is true when at least one dependency is missing; the two lists
-  name what is missing. A dialogue whose dependencies are all met — or that
-  declares none — has `unmet?: false` and two empty lists.
-
-  A vocabulary dependency is met when the user owns a card for the item in
-  `review` or `relearning` state; a grammar dependency is met when a
-  `grammar_progress` row exists for the point.
-
-  An anonymous visitor has learned nothing, so every dependency of theirs is
-  unmet and only dependency-free dialogues are unlocked for them.
-  """
-  def unmet_dialogue_dependencies(scope, dialogues) do
-    user_id = user_id(scope)
-    dialogue_ids = Enum.map(dialogues, & &1.id)
-
-    items_by_dialogue =
-      user_id
-      |> Queries.unmet_dialogue_item_dependencies(dialogue_ids)
-      |> Repo.all()
-      |> Enum.group_by(fn {dialogue_id, _item} -> dialogue_id end, fn {_dialogue_id, item} ->
-        item
-      end)
-
-    grammar_by_dialogue =
-      user_id
-      |> Queries.unmet_dialogue_grammar_dependencies(dialogue_ids)
-      |> Repo.all()
-      |> Enum.group_by(fn {dialogue_id, _point} -> dialogue_id end, fn {_dialogue_id, point} ->
-        point
-      end)
-
-    Map.new(dialogues, fn dialogue ->
-      items = Map.get(items_by_dialogue, dialogue.id, [])
-      grammar_points = Map.get(grammar_by_dialogue, dialogue.id, [])
-
-      {dialogue.id,
-       %{
-         unmet?: items != [] or grammar_points != [],
-         items: items,
-         grammar_points: grammar_points
-       }}
-    end)
   end
 
   @doc """

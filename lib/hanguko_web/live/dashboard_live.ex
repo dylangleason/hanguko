@@ -13,6 +13,7 @@ defmodule HangukoWeb.DashboardLive do
   import HangukoWeb.StudyComponents, only: [limit_notice: 1]
 
   alias Hanguko.{Progress, SRS}
+  alias HangukoWeb.ComprehensionMaterial
 
   @impl true
   def render(assigns) do
@@ -84,22 +85,15 @@ defmodule HangukoWeb.DashboardLive do
       <section id="ready-to-read" class="mt-10">
         <h2 class="text-lg font-semibold">Ready to read</h2>
 
-        <%= if @ready_items == [] do %>
-          <p
-            id="no-ready-material"
-            class="mt-3 rounded-box border border-dashed border-base-300 px-6 py-8 text-center text-sm text-base-content/60"
-          >
-            Nothing ready to read yet. Dialogues and readings unlock as you learn
-            the vocabulary and grammar they use.
-          </p>
-        <% else %>
+        <%= if @ready_items_count > 0 do %>
           <ul
             id="ready-items"
+            phx-update="stream"
             class="mt-3 divide-y divide-base-300 overflow-hidden rounded-box border border-base-300 bg-base-100"
           >
             <li
-              :for={item <- @ready_items}
-              id={"ready-#{item.kind}-#{item.id}"}
+              :for={{dom_id, item} <- @streams.ready_items}
+              id={dom_id}
               class="flex items-center gap-4 px-5 py-3.5"
             >
               <div class="min-w-0 flex-1">
@@ -128,6 +122,14 @@ defmodule HangukoWeb.DashboardLive do
               </.link>
             </li>
           </ul>
+        <% else %>
+          <p
+            id="no-ready-material"
+            class="mt-3 rounded-box border border-dashed border-base-300 px-6 py-8 text-center text-sm text-base-content/60"
+          >
+            Nothing ready to read yet. Dialogues and readings unlock as you learn
+            the vocabulary and grammar they use.
+          </p>
         <% end %>
       </section>
 
@@ -199,18 +201,24 @@ defmodule HangukoWeb.DashboardLive do
   @impl true
   def mount(_params, _session, socket) do
     %{current_scope: scope, settings: settings} = socket.assigns
+    ready_items = ready_items(scope)
 
     {:ok,
      socket
      |> assign(:page_title, "Today")
      |> assign(:summary, SRS.summary(scope, DateTime.utc_now(), settings: settings))
-     |> assign(:ready_items, ready_items(scope))}
+     # The count rides along because streams cannot be counted or tested for
+     # emptiness; the list itself is a stream.
+     |> assign(:ready_items_count, length(ready_items))
+     |> stream_configure(:ready_items, dom_id: &"ready-#{&1.kind}-#{&1.id}")
+     |> stream(:ready_items, ready_items)}
   end
 
   # The panel lists dialogues and readings alike, so each is normalized to
   # what the list renders — a kind, a title, its deck and level, and the path
-  # to study it — and the two lists are concatenated, readings first. The
-  # kind is the same string the completion components take as `:kind`.
+  # to study it, which `HangukoWeb.ComprehensionMaterial` names for the kind —
+  # and the two lists are concatenated, readings first. The kind is the same
+  # string the completion components take as `:kind`.
   defp ready_items(scope) do
     readings =
       for reading <- Progress.ready_to_read(scope) do
@@ -222,7 +230,7 @@ defmodule HangukoWeb.DashboardLive do
           title_ko: reading.title_ko,
           deck: reading.deck,
           level: reading.level,
-          path: ~p"/readings/#{reading.slug}"
+          path: ComprehensionMaterial.path("reading", reading.slug)
         }
       end
 
@@ -236,7 +244,7 @@ defmodule HangukoWeb.DashboardLive do
           title_ko: dialogue.title_ko,
           deck: dialogue.deck,
           level: dialogue.level,
-          path: ~p"/dialogues/#{dialogue.slug}"
+          path: ComprehensionMaterial.path("dialogue", dialogue.slug)
         }
       end
 

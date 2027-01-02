@@ -6,6 +6,7 @@ defmodule Mix.Tasks.Hanguko.Audio.GenerateTest do
   import Hanguko.ContentFixtures
   import Hanguko.AudioFixtures
 
+  alias Hanguko.Audio
   alias Hanguko.Audio.Clip
   alias Hanguko.Audio.Storage.Local
   alias Hanguko.Fakes.AudioProvider, as: Fake
@@ -90,11 +91,11 @@ defmodule Mix.Tasks.Hanguko.Audio.GenerateTest do
         slug: "market-chat",
         speakers: %{
           "minsu" => %{"name" => "민수", "voice" => "voice-a"},
-          "yejsl" => %{"name" => "예슬", "voice" => "voice-b"}
+          "yeseul" => %{"name" => "예슬", "voice" => "voice-b"}
         },
         lines: [
           %{"speaker" => "minsu", "korean" => "안녕하세요!", "translation" => nil},
-          %{"speaker" => "yejsl", "korean" => "반갑습니다.", "translation" => nil}
+          %{"speaker" => "yeseul", "korean" => "반갑습니다.", "translation" => nil}
         ]
       )
 
@@ -159,6 +160,38 @@ defmodule Mix.Tasks.Hanguko.Audio.GenerateTest do
 
       assert 0 == Repo.aggregate(Clip, :count)
       refute_received {Fake, :synthesize, _, _}
+    end
+
+    # A dialogue line's clip is keyed by its speaker's voice, not the
+    # configured default, so --verify has to repair it in the voice it
+    # records - otherwise the line falls back to browser speech forever.
+    test "re-synthesizes a dialogue line's clip in its speaker's voice" do
+      deck = deck_fixture()
+
+      dialogue_fixture(deck,
+        slug: "market-chat",
+        speakers: %{"yeseul" => %{"name" => "예슬", "voice" => "voice-b"}},
+        lines: [%{"speaker" => "yeseul", "korean" => "반갑습니다.", "translation" => nil}]
+      )
+
+      Generate.run([])
+
+      # Drain the first run, then make the clip's file vanish while its row
+      # stays: only --verify can notice that.
+      assert_received {Fake, :synthesize, "반갑습니다.", "voice-b"}
+
+      path =
+        "반갑습니다."
+        |> Audio.clip_key(voice: "voice-b")
+        |> Audio.storage_path("audio/mpeg")
+        |> Local.full_path()
+
+      File.rm!(path)
+
+      Generate.run(["--verify"])
+
+      assert_received {Fake, :synthesize, "반갑습니다.", "voice-b"}
+      assert {:ok, _} = path |> File.read()
     end
   end
 

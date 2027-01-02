@@ -457,15 +457,18 @@ defmodule Hanguko.AudioTest do
       assert orphan.id == missing.id
     end
 
-    test "leaves out a clip recorded under another voice" do
+    test "returns a clip recorded under another voice" do
       clip = clip_fixture("선생님", voice: "an-older-voice")
 
       # The fixture keys a row by the voice it records, so this row is the one a
       # real older-voice clip would be - not the configured voice's key wearing
-      # another voice's name.
+      # another voice's name. Repair reproduces it in the voice it records,
+      # which is how a dialogue line's clip is keyed, so it is orphaned like
+      # any other.
       assert clip.key == Audio.clip_key("선생님", voice: "an-older-voice")
 
-      assert [] == Audio.orphaned_clips()
+      assert [orphan] = Audio.orphaned_clips()
+      assert orphan.id == clip.id
     end
 
     test "leaves out a clip recorded by another provider" do

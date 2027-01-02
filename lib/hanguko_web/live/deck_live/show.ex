@@ -36,8 +36,8 @@ defmodule HangukoWeb.DeckLive.Show do
           <p class="mt-2 max-w-2xl text-base-content/70">{@deck.description}</p>
           <p class="mt-2 text-sm text-base-content/50">
             Level {@deck.level} · {@item_count} items
-            <span :if={@readings != []}> · {length(@readings)} readings</span>
-            <span :if={@dialogues != []}> · {length(@dialogues)} dialogues</span>
+            <span :if={@reading_count > 0}> · {@reading_count} readings</span>
+            <span :if={@dialogue_count > 0}> · {@dialogue_count} dialogues</span>
           </p>
         </div>
         <div class="flex items-center gap-2">
@@ -61,18 +61,24 @@ defmodule HangukoWeb.DeckLive.Show do
       <.comprehension_section
         id="readings"
         kind="reading"
-        ready={@ready_readings}
-        completed={@completed_readings}
-        locked={@locked_readings}
+        ready={@streams.ready_readings}
+        ready_count={@ready_readings_count}
+        completed={@streams.completed_readings}
+        completed_count={@completed_readings_count}
+        locked={@streams.locked_readings}
+        locked_count={@locked_readings_count}
         unmet={@unmet}
       />
 
       <.comprehension_section
         id="dialogues"
         kind="dialogue"
-        ready={@ready_dialogues}
-        completed={@completed_dialogues}
-        locked={@locked_dialogues}
+        ready={@streams.ready_dialogues}
+        ready_count={@ready_dialogues_count}
+        completed={@streams.completed_dialogues}
+        completed_count={@completed_dialogues_count}
+        locked={@streams.locked_dialogues}
+        locked_count={@locked_dialogues_count}
         unmet={@dialogue_unmet}
       />
 
@@ -162,14 +168,29 @@ defmodule HangukoWeb.DeckLive.Show do
      |> assign(:page_title, deck.title)
      |> assign(:deck, %{deck | items: []})
      |> assign(:item_count, length(deck.items))
-     |> assign(:readings, readings)
-     |> assign(:ready_readings, ready_readings)
-     |> assign(:completed_readings, completed_readings)
-     |> assign(:locked_readings, locked_readings)
-     |> assign(:dialogues, dialogues)
-     |> assign(:ready_dialogues, ready_dialogues)
-     |> assign(:completed_dialogues, completed_dialogues)
-     |> assign(:locked_dialogues, locked_dialogues)
+     |> assign(:reading_count, length(readings))
+     |> assign(:dialogue_count, length(dialogues))
+     # The comprehension groups are streams, each row's DOM id naming the
+     # material's kind and id as before; the counts ride along because
+     # streams cannot be counted or tested for emptiness.
+     |> stream_configure(:ready_readings, dom_id: &"reading-#{&1.id}")
+     |> stream_configure(:completed_readings, dom_id: &"reading-#{&1.id}")
+     |> stream_configure(:locked_readings, dom_id: &"reading-#{&1.id}")
+     |> stream_configure(:ready_dialogues, dom_id: &"dialogue-#{&1.id}")
+     |> stream_configure(:completed_dialogues, dom_id: &"dialogue-#{&1.id}")
+     |> stream_configure(:locked_dialogues, dom_id: &"dialogue-#{&1.id}")
+     |> stream(:ready_readings, ready_readings)
+     |> stream(:completed_readings, completed_readings)
+     |> stream(:locked_readings, locked_readings)
+     |> stream(:ready_dialogues, ready_dialogues)
+     |> stream(:completed_dialogues, completed_dialogues)
+     |> stream(:locked_dialogues, locked_dialogues)
+     |> assign(:ready_readings_count, length(ready_readings))
+     |> assign(:completed_readings_count, length(completed_readings))
+     |> assign(:locked_readings_count, length(locked_readings))
+     |> assign(:ready_dialogues_count, length(ready_dialogues))
+     |> assign(:completed_dialogues_count, length(completed_dialogues))
+     |> assign(:locked_dialogues_count, length(locked_dialogues))
      |> assign(:unmet, unmet)
      |> assign(:dialogue_unmet, dialogue_unmet)
      |> AudioHook.assign_audio(deck.items)

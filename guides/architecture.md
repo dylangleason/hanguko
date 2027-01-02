@@ -119,7 +119,7 @@ flowchart TB
   subgraph domain["Domain — Hanguko"]
     content["Content<br/>curriculum, importer, grammar progress"]
     srs["SRS<br/>enrollments, settings, queue, review, undo"]
-    progress["Progress<br/>history and reading completions"]
+    progress["Progress<br/>history and reading/dialogue completions"]
     korean["Korean<br/>pure Hangul helpers"]
     accounts["Accounts<br/>users, tokens, sessions"]
     audio["Audio<br/>clips, limits"]
@@ -138,7 +138,7 @@ flowchart TB
   lv --> audio
   srs -->|"grammar gate, items"| content
   progress -->|"the same cards a session would show"| srs
-  progress -->|"reading dependencies"| content
+  progress -->|"comprehension dependencies"| content
   srs -->|"Scheduler only"| fsrs
   audio -->|"canonical text"| korean
   audio --> provider
@@ -380,8 +380,9 @@ manifest.
   idempotency, retirement and every error message.
 * **`packs_test.exs`** checks the real curriculum: that every letter is
   covered, that phrases carry a valid politeness level, that each example
-  sentence contains its cloze exactly once, and that readings and dialogues
-  have titles, paragraphs, lines, and speakers with voices.
+  sentence contains its cloze exactly once, that readings have titles and
+  valid paragraphs, and that dialogues have titles, valid lines, and
+  speakers with names and voices.
 * **LiveViews** are tested through `Phoenix.LiveViewTest` at the level a user
   experiences: flip, rate, undo, enrol, mark a lesson learned, mark a reading
   or dialogue complete.

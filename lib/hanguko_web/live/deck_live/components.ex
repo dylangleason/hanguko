@@ -5,6 +5,7 @@ defmodule HangukoWeb.DeckLive.Components do
   use HangukoWeb, :html
 
   alias Hanguko.Content.{Deck, Item}
+  alias HangukoWeb.ComprehensionMaterial
   import HangukoWeb.StudyComponents, only: [complete_badge: 1]
 
   @doc """
@@ -63,111 +64,71 @@ defmodule HangukoWeb.DeckLive.Components do
 
   `kind` is `"reading"` or `"dialogue"`, and names the rows and buttons
   (`reading-<id>`, `read-reading-<slug>`, `reading-dependencies-<id>`), the
-  URL segment each row links to, and the count under each title (paragraphs
-  for readings, lines for dialogues). `unmet` maps a material's id to its
-  `%{items:, grammar_points:}` unmet dependencies, as
+  heading, and the path each row links to (see
+  `HangukoWeb.ComprehensionMaterial`). The three groups are LiveView streams
+  consumed as `{dom_id, material}` pairs; the `*_count` assigns say how many
+  each holds, since streams cannot be counted or tested for emptiness.
+  `unmet` maps a material's id to its `%{unmet?: boolean, items: [...],
+  grammar_points: [...]}` unmet dependencies, as
   `Hanguko.Progress.unmet_reading_dependencies/2` and
   `unmet_dialogue_dependencies/2` return them.
   """
   attr :id, :string, required: true, doc: "the section's DOM id, e.g. \"readings\""
   attr :kind, :string, required: true, values: ~w(reading dialogue)
-  attr :ready, :list, required: true
-  attr :completed, :list, required: true
-  attr :locked, :list, required: true
+  attr :ready, :any, required: true, doc: "the ready group's stream"
+  attr :ready_count, :integer, required: true
+  attr :completed, :any, required: true, doc: "the completed group's stream"
+  attr :completed_count, :integer, required: true
+  attr :locked, :any, required: true, doc: "the locked group's stream"
+  attr :locked_count, :integer, required: true
   attr :unmet, :map, required: true
 
   def comprehension_section(assigns) do
     ~H"""
     <section
-      :if={@ready != [] or @completed != [] or @locked != []}
+      :if={@ready_count + @completed_count + @locked_count > 0}
       id={@id}
       class="mt-6 rounded-box border border-base-300 bg-base-100 p-4"
     >
-      <h2 class="text-lg font-bold tracking-tight">{String.capitalize(@id)}</h2>
+      <h2 class="text-lg font-bold tracking-tight">{section_title(@kind)}</h2>
 
-      <div :if={@ready != []} id={"#{@id}-ready"} class="mt-3">
+      <div :if={@ready_count > 0} id={"#{@id}-ready"} class="mt-3">
         <h3 class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
           Ready to read
         </h3>
         <ul id={"deck-ready-#{@id}"} class="mt-1 divide-y divide-base-200">
-          <li
-            :for={material <- @ready}
-            id={"#{@kind}-#{material.id}"}
-            class="flex items-center justify-between py-2.5"
-          >
-            <div>
-              <.link
-                navigate={material_path(material, @kind)}
-                class="font-semibold text-primary hover:underline"
-              >
-                {material.title}
-                <.korean
-                  :if={material.title_ko}
-                  class="ml-1 text-sm font-normal text-base-content/60"
-                >
-                  ({material.title_ko})
-                </.korean>
-              </.link>
-              <p class="text-xs text-base-content/50">{meta(material, @kind)}</p>
-            </div>
-            <.link
-              navigate={material_path(material, @kind)}
-              id={"read-#{@kind}-#{material.slug}"}
-              class="rounded-field border border-base-300 px-3 py-1 text-xs font-medium transition hover:bg-base-200"
-            >
-              Read
-            </.link>
-          </li>
+          <.material_row
+            :for={{dom_id, material} <- @ready}
+            dom_id={dom_id}
+            material={material}
+            kind={@kind}
+          />
         </ul>
       </div>
 
-      <div :if={@completed != []} id={"#{@id}-completed"} class="mt-4">
+      <div :if={@completed_count > 0} id={"#{@id}-completed"} class="mt-4">
         <h3 class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
           Completed
         </h3>
         <ul class="mt-1 divide-y divide-base-200">
-          <li
-            :for={material <- @completed}
-            id={"#{@kind}-#{material.id}"}
-            class="flex items-center justify-between py-2.5"
-          >
-            <div>
-              <.link
-                navigate={material_path(material, @kind)}
-                class="font-semibold text-primary hover:underline"
-              >
-                {material.title}
-                <.korean
-                  :if={material.title_ko}
-                  class="ml-1 text-sm font-normal text-base-content/60"
-                >
-                  ({material.title_ko})
-                </.korean>
-              </.link>
-              <p class="text-xs text-base-content/50">{meta(material, @kind)}</p>
-            </div>
-            <div class="flex items-center gap-2">
-              <.complete_badge kind={@kind} item={material} completed={true} class="h-6 w-6" />
-              <.link
-                navigate={material_path(material, @kind)}
-                id={"read-#{@kind}-#{material.slug}"}
-                class="rounded-field border border-base-300 px-3 py-1 text-xs font-medium transition hover:bg-base-200"
-              >
-                Read
-              </.link>
-            </div>
-          </li>
+          <.material_row
+            :for={{dom_id, material} <- @completed}
+            dom_id={dom_id}
+            material={material}
+            kind={@kind}
+            completed={true}
+          />
         </ul>
       </div>
 
-      <div :if={@locked != []} id={"#{@id}-locked"} class="mt-4">
+      <div :if={@locked_count > 0} id={"#{@id}-locked"} class="mt-4">
         <h3 class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
           Locked
         </h3>
         <ul class="mt-1 divide-y divide-base-200">
           <li
-            :for={material <- @locked}
-            id={"#{@kind}-#{material.id}"}
+            :for={{dom_id, material} <- @locked}
+            id={dom_id}
             class="py-2.5"
           >
             <div class="flex items-start gap-2">
@@ -216,7 +177,49 @@ defmodule HangukoWeb.DeckLive.Components do
     """
   end
 
-  defp material_path(material, kind), do: "/#{kind}s/#{material.slug}"
+  # One row of the ready or completed group: the material's title and meta,
+  # and the button that opens it — with the completed badge beside the
+  # button when the material is completed.
+  attr :dom_id, :string, required: true
+  attr :material, :map, required: true
+  attr :kind, :string, required: true
+  attr :completed, :boolean, default: false
+
+  defp material_row(assigns) do
+    ~H"""
+    <li id={@dom_id} class="flex items-center justify-between py-2.5">
+      <div>
+        <.link
+          navigate={ComprehensionMaterial.path(@kind, @material.slug)}
+          class="font-semibold text-primary hover:underline"
+        >
+          {@material.title}
+          <.korean
+            :if={@material.title_ko}
+            class="ml-1 text-sm font-normal text-base-content/60"
+          >
+            ({@material.title_ko})
+          </.korean>
+        </.link>
+        <p class="text-xs text-base-content/50">{meta(@material, @kind)}</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <.complete_badge kind={@kind} item={@material} completed={@completed} class="h-6 w-6" />
+        <.link
+          navigate={ComprehensionMaterial.path(@kind, @material.slug)}
+          id={"read-#{@kind}-#{@material.slug}"}
+          class="rounded-field border border-base-300 px-3 py-1 text-xs font-medium transition hover:bg-base-200"
+        >
+          Read
+        </.link>
+      </div>
+    </li>
+    """
+  end
+
+  # The section heading names the kind of material, not the section's DOM id.
+  defp section_title("reading"), do: "Readings"
+  defp section_title("dialogue"), do: "Dialogues"
 
   defp meta(material, "reading"),
     do: "Level #{material.level} · #{length(material.paragraphs)} paragraphs"

@@ -362,8 +362,8 @@ defmodule HangukoWeb.ReadingLiveTest do
 
       assert has_element?(view, "#reading-locked")
       assert has_element?(view, "#reading-title", "Market Day")
-      assert has_element?(view, "#dependency-item-#{item.id}", "사과")
-      assert has_element?(view, "#dependency-grammar-#{point.id}", "-고 싶다")
+      assert has_element?(view, "#reading-dependency-item-#{item.id}", "사과")
+      assert has_element?(view, "#reading-dependency-grammar-#{point.id}", "-고 싶다")
       refute has_element?(view, "#reading-content")
       refute has_element?(view, "#reading-complete-control")
       refute has_element?(view, "#toggle-translations")
@@ -380,8 +380,8 @@ defmodule HangukoWeb.ReadingLiveTest do
 
       {:ok, locked_view, _html} = live(conn, ~p"/readings/#{reading.slug}")
       assert has_element?(locked_view, "#reading-locked")
-      refute has_element?(locked_view, "#dependency-item-#{item.id}")
-      assert has_element?(locked_view, "#dependency-grammar-#{point.id}")
+      refute has_element?(locked_view, "#reading-dependency-item-#{item.id}")
+      assert has_element?(locked_view, "#reading-dependency-grammar-#{point.id}")
 
       Hanguko.Content.mark_grammar_learned(scope, point)
 

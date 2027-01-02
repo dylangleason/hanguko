@@ -137,10 +137,9 @@ conversation between multiple speakers, belonging to a deck.
 | `level`, `position` | Default to the deck's level and file order; a pack may set either. |
 | `retired` | Left the packs. |
 
-**Invariants:** every line's `speaker` must be declared in `speakers`, and
-every speaker declares a non-empty `name` and `voice`. The changeset rejects
-either rule being broken, so every row the importer writes gives batch audio
-generation a voice to speak each line with.
+**Invariants:** the speaker-declaration invariants — stated and enforced by
+`Hanguko.Content.Dialogue`'s changeset — are what give batch audio generation
+a voice to speak each line with.
 
 ### `dialogue_item_dependencies` and `dialogue_grammar_dependencies`
 
@@ -150,10 +149,9 @@ junction tables, written and synced by the importer the same way.
 ### `dialogue_completions`
 
 `(user_id, dialogue_id, completed_at)`, unique on the pair, exactly like
-`reading_completions`: marking a dialogue complete records when the learner
-finished it; removing the completion deletes the row. Completion is
-independent of SRS scheduling, and completed dialogues remain readable and
-replayable.
+`reading_completions`. What a completion means for the learner — and that it
+is independent of SRS scheduling — is `Hanguko.Progress`'s rule, stated in
+its moduledoc.
 
 ## Progress
 
@@ -282,14 +280,18 @@ pre-renders them with `Hanguko.Content.dialogue_speech_entries/0`.
 
 ## Rules worth keeping in mind
 
-* **Content is retired, never deleted.** Both foreign keys from progress into
-  curriculum are `restrict`, which enforces it at the database level.
-* **A reading or dialogue unlocks when its dependencies are learned.** A
-  vocabulary dependency is met by a card of the item in `review` or
-  `relearning` state, a grammar dependency by a `grammar_progress` row;
-  material with no dependencies is always unlocked, and a completed reading
-  or dialogue stays readable even if a dependency later regresses. The
-  evaluation lives in `Hanguko.Progress`.
+* **Content is retired, never deleted.** The importer only retires content
+  rows; nothing in the app deletes them. Where the database backs that up,
+  it is with `restrict` — the dependency junctions keep a material's gate
+  from being deleted out from under it, `cards` keeps an item out, and
+  material keeps its deck out. The exception is the per-user records that
+  only reference content — `grammar_progress`, the completions, the
+  enrollments — which cascade: a hard delete of content would take its
+  learner rows with it, but no path in the app hard-deletes content.
+* **A reading or dialogue unlocks when its dependencies are learned.** What
+  counts as learned, and that a completion outlives a regression, are
+  `Hanguko.Progress`'s rules — its moduledoc states them, and the
+  evaluation lives there.
 * **Cards appear on first review**, so counts of "new" are computed from the
   absence of rows, not from a status column.
 * **An item is studied at most once a day.** The queue buries the sibling

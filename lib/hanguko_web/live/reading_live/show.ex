@@ -32,10 +32,10 @@ defmodule HangukoWeb.ReadingLive.Show do
   """
   use HangukoWeb, :live_view
 
-  alias Hanguko.{Content, Progress}
-  alias Hanguko.Content.Item
+  alias Hanguko.Content
+  alias HangukoWeb.Live.ComprehensionCompletion
   alias HangukoWeb.Live.PerUserAction
-  import HangukoWeb.StudyComponents, only: [complete_control: 1]
+  import HangukoWeb.StudyComponents, only: [complete_control: 1, locked_panel: 1]
 
   @impl true
   def render(assigns) do
@@ -89,53 +89,7 @@ defmodule HangukoWeb.ReadingLive.Show do
         </header>
 
         <%= if @locked do %>
-          <section
-            id="reading-locked"
-            class="mt-6 rounded-box border border-base-300 bg-base-100 p-6"
-          >
-            <div class="flex items-center gap-3">
-              <span
-                class="flex size-10 shrink-0 items-center justify-center rounded-full bg-base-200 text-base-content/60"
-                aria-hidden="true"
-              >
-                <.icon name="hero-lock-closed" class="size-5" />
-              </span>
-              <div>
-                <h2 class="font-semibold">This reading is locked</h2>
-                <p class="text-sm text-base-content/60">
-                  Learn the words and grammar it uses and it unlocks on its own.
-                </p>
-              </div>
-            </div>
-
-            <div id="reading-dependencies" class="mt-5">
-              <h3 class="text-xs font-semibold tracking-wide text-base-content/50 uppercase">
-                What you need first
-              </h3>
-              <ul class="mt-2 space-y-1.5">
-                <li
-                  :for={item <- @unmet.items}
-                  id={"dependency-item-#{item.id}"}
-                  class="flex items-baseline gap-2 text-sm"
-                >
-                  <.icon name="hero-academic-cap" class="size-4 shrink-0 text-base-content/40" />
-                  <.korean class="font-medium">{item.korean}</.korean>
-                  <span class="text-base-content/60">
-                    {Enum.join(Item.meanings(item), ", ")}
-                  </span>
-                </li>
-                <li
-                  :for={point <- @unmet.grammar_points}
-                  id={"dependency-grammar-#{point.id}"}
-                  class="flex items-baseline gap-2 text-sm"
-                >
-                  <.icon name="hero-academic-cap" class="size-4 shrink-0 text-base-content/40" />
-                  <span class="font-medium">{point.title}</span>
-                  <span class="text-base-content/60">{point.pattern}</span>
-                </li>
-              </ul>
-            </div>
-          </section>
+          <.locked_panel kind="reading" unmet={@unmet} />
         <% else %>
           <div :if={@translatable_indices != []} class="mt-4 flex items-center justify-between">
             <button
@@ -195,8 +149,8 @@ defmodule HangukoWeb.ReadingLive.Show do
   def mount(%{"slug" => slug}, _session, socket) do
     scope = socket.assigns.current_scope
     reading = Content.get_reading_by_slug!(slug)
-    completed = Progress.reading_completed?(scope, reading)
-    unmet = unmet_for(scope, reading)
+    completed = ComprehensionCompletion.completed?(scope, "reading", reading)
+    unmet = ComprehensionCompletion.unmet_for(scope, "reading", reading)
 
     translatable =
       reading.paragraphs
@@ -255,57 +209,11 @@ defmodule HangukoWeb.ReadingLive.Show do
     PerUserAction.require_scope(socket)
   end
 
-  def handle_event("mark_reading_complete", _params, socket) do
-    %{assigns: %{current_scope: scope, reading: reading}} = socket
+  def handle_event("mark_reading_complete", _params, socket),
+    do: ComprehensionCompletion.mark_complete(socket, "reading", socket.assigns.reading)
 
-    cond do
-      locked?(scope, reading) ->
-        {:noreply,
-         put_flash(socket, :error, "This reading is locked until you've learned what it uses.")}
-
-      true ->
-        case Progress.mark_reading_complete(scope, reading, DateTime.utc_now(:second)) do
-          {:ok, _} ->
-            {:noreply,
-             socket
-             |> assign(:completed, true)
-             |> put_flash(:info, "Reading marked as complete.")}
-
-          {:error, _changeset} ->
-            {:noreply, put_flash(socket, :error, "Could not mark the reading complete.")}
-        end
-    end
-  end
-
-  def handle_event("unmark_reading_complete", _params, socket) do
-    %{assigns: %{current_scope: scope, reading: reading}} = socket
-
-    case Progress.unmark_reading_complete(scope, reading) do
-      {:ok, _} ->
-        {:noreply,
-         socket
-         |> assign(:completed, false)
-         # Without the completion the lock applies again, if dependencies
-         # are still unmet.
-         |> assign(:unmet, unmet_for(scope, reading))
-         |> assign(:locked, locked?(scope, reading))
-         |> put_flash(:info, "Reading completion removed.")}
-
-      {:error, _} ->
-        {:noreply, put_flash(socket, :error, "Could not remove the reading completion.")}
-    end
-  end
-
-  # A reading is locked while any dependency is outside the Learned State,
-  # unless the learner has already completed it: completed readings stay
-  # readable even when a dependency later regresses.
-  defp locked?(scope, reading) do
-    not Progress.reading_completed?(scope, reading) and unmet_for(scope, reading).unmet?
-  end
-
-  defp unmet_for(scope, reading) do
-    Progress.unmet_reading_dependencies(scope, [reading]) |> Map.fetch!(reading.id)
-  end
+  def handle_event("unmark_reading_complete", _params, socket),
+    do: ComprehensionCompletion.unmark_complete(socket, "reading", socket.assigns.reading)
 
   defp all_translations_visible?(revealed, translatable) do
     translatable != [] and Enum.all?(translatable, &MapSet.member?(revealed, &1))

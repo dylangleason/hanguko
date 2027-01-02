@@ -101,8 +101,10 @@ missing clip degrades to the browser's own speech instead of breaking a page.
 
 If the volume ever comes back empty while the database still has the rows,
 `mix hanguko.audio.generate --verify` re-synthesizes the clips whose files are
-gone. Nothing else notices that case: a clip row is the app's record that its
-text has already been paid for.
+gone, each in the voice it was recorded with — so dialogue lines spoken by a
+speaker whose voice is not the configured default are repaired too. Nothing
+else notices that case: a clip row is the app's record that its text has
+already been paid for.
 
 ## Version pinning
 
