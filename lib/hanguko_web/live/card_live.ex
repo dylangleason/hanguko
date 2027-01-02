@@ -211,9 +211,6 @@ defmodule HangukoWeb.CardLive do
     act(socket, &SRS.reset_card(&1, id), "Card reset. You'll see it again today.")
   end
 
-  # The whole list is reloaded rather than the one row re-streamed: a card
-  # that no longer matches the filter (unsuspended while showing only
-  # suspended cards) has to leave the list, and the count has to follow.
   defp act(socket, fun, message) do
     case fun.(socket.assigns.current_scope) do
       {:ok, _card} ->
@@ -258,8 +255,6 @@ defmodule HangukoWeb.CardLive do
     )
   end
 
-  # Every filter is a query parameter, so the page can be linked to. Blank
-  # values are dropped rather than written out as `?query=`.
   defp cards_path(filters, changes) do
     params =
       %{
@@ -275,15 +270,11 @@ defmodule HangukoWeb.CardLive do
     ~p"/cards?#{params}"
   end
 
-  # `?query[a]=b` parses to a map, which has no `String.Chars`
-  # implementation; treat any non-binary shape as no search at all rather
-  # than crashing the LiveView on a crafted query string.
   defp normalize_query(query) when is_binary(query), do: String.trim(query)
   defp normalize_query(_query), do: ""
 
   defp parse_option(nil, _options), do: nil
 
-  # Never `String.to_atom/1`: the value comes from the query string.
   defp parse_option(value, options) do
     Enum.find_value(options, fn {key, _label} -> to_string(key) == value && key end) || nil
   end
@@ -309,8 +300,6 @@ defmodule HangukoWeb.CardLive do
   defp reviews_label(%Card{reps: reps, lapses: lapses}),
     do: "#{reps} reviews, forgotten #{lapses}×"
 
-  # Suspended cards keep the date they had, which would read as a promise to
-  # show them; say what is actually true instead.
   defp due_label(%Card{suspended: true}, _now), do: "Out of the queue"
 
   defp due_label(%Card{due: due}, now) do

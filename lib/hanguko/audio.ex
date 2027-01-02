@@ -22,11 +22,6 @@ defmodule Hanguko.Audio do
   alias Hanguko.Korean
   alias Hanguko.Repo
 
-  # Generous ceiling on `speak/4`'s `text` argument, in bytes rather than
-  # characters because the point is to spend nothing deciding: this is checked
-  # before canonicalizing or hashing. The real limit - 200 characters of
-  # Korean, checked in `valid_text?/1` after canonicalization - is well under
-  # this even as three-byte Hangul with punctuation.
   @max_text_bytes 1_000
 
   @doc """

@@ -45,13 +45,6 @@ defmodule Hanguko.Content.Importer.Validator do
     end
   end
 
-  # Dependencies are resolved against the whole batch of packs, not the
-  # database: a reading may only depend on what the curriculum being imported
-  # declares, so a dependency that names nothing is caught here, at import
-  # time, rather than locking the reading forever at runtime. A bare item key
-  # names an item of the reading's own deck; a reference containing a slash
-  # is already the item's full source key, so it can name an item of any
-  # deck. Grammar points are named by their globally unique slug.
   defp resolve_dependencies(packs) do
     item_keys = MapSet.new(Pack.all_source_keys(packs))
     grammar_slugs = MapSet.new(for pack <- packs, point <- pack.grammar, do: point.slug)
@@ -122,8 +115,6 @@ defmodule Hanguko.Content.Importer.Validator do
     raw_grammar = Map.get(doc, "grammar") || []
     raw_readings = Map.get(doc, "readings") || []
 
-    # Anything that isn't shaped like a pack is reported on its own:
-    # there is nothing to walk through afterwards.
     case shape_errors(name, raw_items, raw_grammar, raw_readings) do
       [] ->
         errors =
@@ -197,8 +188,6 @@ defmodule Hanguko.Content.Importer.Validator do
   defp build_item(_raw, _position, what, _defaults, _slug),
     do: {nil, nil, ["#{what} must be a map"]}
 
-  # A pack names a variant by the other item's key; it is stored as that
-  # item's full source key, so it stays unambiguous across decks.
   defp qualify_variant(%{"metadata" => %{"variant_of" => key} = metadata} = attrs, slug)
        when is_binary(key) or is_integer(key) do
     %{attrs | "metadata" => %{metadata | "variant_of" => "#{slug}/#{key}"}}
@@ -206,10 +195,6 @@ defmodule Hanguko.Content.Importer.Validator do
 
   defp qualify_variant(attrs, _slug), do: attrs
 
-  # Variants are shown next to each other, so each must name a different
-  # item in the same pack: one of its plain items or grammar examples. A
-  # pair is linked from one side only; linked from both, each form would be
-  # listed twice.
   defp variant_errors(items, slug) do
     {order, targets} =
       items
@@ -240,7 +225,6 @@ defmodule Hanguko.Content.Importer.Validator do
           target == key ->
             ["#{label}: variant_of can't point at the item itself"]
 
-          # Reported once, on the later item of the pair.
           targets[target] == key and order[target] < order[key] ->
             other = String.replace_prefix(target, slug <> "/", "")
 
@@ -284,8 +268,6 @@ defmodule Hanguko.Content.Importer.Validator do
     end
   end
 
-  # Each grammar point becomes a lesson plus, from its `examples`, sentence
-  # items in the same deck. Their positions continue after the plain items.
   defp build_grammar(raw_grammar, defaults, slug, file, item_count, deck_level) do
     {points, _} =
       Enum.map_reduce(Enum.with_index(raw_grammar, 1), item_count, fn {raw, index}, position ->
@@ -303,8 +285,6 @@ defmodule Hanguko.Content.Importer.Validator do
       raw
       |> Map.delete("examples")
       |> Map.put("retired", false)
-      # A point sits at its deck's level, in file order, unless it says
-      # otherwise.
       |> Map.put_new("level", deck_level)
       |> Map.put_new("position", index)
 
@@ -402,10 +382,6 @@ defmodule Hanguko.Content.Importer.Validator do
     }
   end
 
-  # A reading's `dependencies:` names what must be learned before it
-  # unlocks. Both lists are optional; the shape is checked here, and whether
-  # what they name exists is checked against the whole batch of packs once
-  # every pack has been validated (see `resolve_dependencies/1`).
   defp normalize_dependencies(nil, _label), do: {%{items: [], grammar_points: []}, []}
 
   defp normalize_dependencies(dependencies, label) when is_map(dependencies) do

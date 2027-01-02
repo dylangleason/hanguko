@@ -99,23 +99,11 @@ defmodule Hanguko.Audio.RateLimiter do
     limit = Keyword.get_lazy(opts, :limit, &configured_limit/0)
     key = {user_id, window(now)}
 
-    # use an "increment, compare, decrement if over limit" strategy
-    #
-    # {2, 1}:    add 1 to element 2 of the row
-    # {key, 0}:  default element to insert if no row
     count = :ets.update_counter(table, key, {2, 1}, {key, 0})
 
     if count <= limit do
       :ok
     else
-      # The decrement needs the same default as the increment. `sweep/2` can
-      # delete this row in between the two calls - `now` comes from the caller,
-      # so an hour boundary can fall between them - and `update_counter` raises
-      # on a missing key. Raising here would take the caller's LiveView down
-      # instead of degrading to browser speech.
-      #
-      # {2, -1, 0, 0}: subtract 1, but floor the result at 0 rather than
-      #                leaving a negative count behind for the window
       :ets.update_counter(table, key, {2, -1, 0, 0}, {key, 0})
       {:error, :rate_limited}
     end
@@ -147,14 +135,8 @@ defmodule Hanguko.Audio.RateLimiter do
   defp spec_for_windows_before(time) do
     [
       {
-        # HEAD: pattern shaped like the row. ignore both the user_id
-        # and the count, only bind window position
         {{:_, :"$1"}, :_},
-        # GUARDS: list of conditions using Erlang-style operators as
-        # atoms. In this case, "$1" < time
         [{:<, :"$1", time}],
-        # BODY: what to produce for matching row. `true` to delete the
-        # row.
         [true]
       }
     ]

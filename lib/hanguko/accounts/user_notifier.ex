@@ -4,7 +4,6 @@ defmodule Hanguko.Accounts.UserNotifier do
   alias Hanguko.Mailer
   alias Hanguko.Accounts.User
 
-  # Delivers the email using the application mailer.
   defp deliver(recipient, subject, body) do
     email =
       new()

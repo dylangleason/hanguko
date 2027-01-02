@@ -25,9 +25,7 @@ defmodule HangukoWeb.StudyLive do
   alias Hanguko.SRS.Queue
   alias HangukoWeb.AudioHook
 
-  # Time spent looking at a card is capped (the learner may have walked away).
   @max_duration_ms 60_000
-  # Learning cards are shown up to 20 minutes early (see Queue).
   @learn_ahead_ms 20 * 60 * 1000
 
   @impl true
@@ -155,9 +153,6 @@ defmodule HangukoWeb.StudyLive do
     deck = params["deck"] && Content.get_deck_by_slug(params["deck"])
     enrolled = SRS.list_enrolled_decks(scope)
 
-    # Loaded from today's review logs rather than started at zero, so
-    # navigating away mid-session and back still shows the whole day's
-    # stats at the end, not just what's been reviewed since the remount.
     session =
       SRS.session_progress(scope, DateTime.utc_now(),
         deck: deck,
@@ -187,12 +182,9 @@ defmodule HangukoWeb.StudyLive do
   def handle_event("answer", %{"answer" => params}, socket) do
     %{entry: entry, revealed: revealed} = socket.assigns
 
-    # The key guards against an answer to a card that has since moved on,
-    # e.g. a repeated Enter from an input method.
     if typed_answer?(socket.assigns) and not revealed and params["key"] == card_key(entry) do
       text = params["text"] || ""
 
-      # An empty box is the same as "I don't know": nothing to mark.
       answer =
         if Korean.normalize(text) != "" do
           {verdict, diff} = Korean.compare_answer(text, entry.item.korean)
@@ -292,8 +284,6 @@ defmodule HangukoWeb.StudyLive do
       |> assign(:next_learning_due, queue.next_learning_due)
       |> assign(:limits, Map.take(queue, [:new_limit_reached, :review_limit_reached]))
 
-    # `Queue.take/2` takes only the current card and the upcoming card whose
-    # audio is pre-fetched, avoiding building the rest of the queue.
     case Queue.take(queue, 2) do
       [] -> socket |> assign(entry: nil, revealed: false, answer: nil) |> schedule_refresh(queue)
       [entry] -> show_entry(socket, entry)
@@ -324,8 +314,6 @@ defmodule HangukoWeb.StudyLive do
     |> assign(:shown_at, System.monotonic_time(:millisecond))
   end
 
-  # When only learning cards remain for later today, check back when the
-  # next one enters the learn-ahead window.
   defp schedule_refresh(socket, %Queue{next_learning_due: nil}), do: socket
 
   defp schedule_refresh(%{assigns: %{refresh_timer: ref}} = socket, _queue) when ref != nil,
@@ -348,9 +336,6 @@ defmodule HangukoWeb.StudyLive do
   defp typed_answer?(%{entry: %{template: :recall}, settings: %{typed_answers: true}}), do: true
   defp typed_answer?(_assigns), do: false
 
-  # A checked answer suggests Again when wrong and Good otherwise. A typed
-  # recall card revealed without an answer (an empty box, "I don't know")
-  # suggests Again too, so pressing Enter twice can't pass a forgotten card.
   defp suggested_rating(%{answer: %{verdict: :wrong}}), do: 1
   defp suggested_rating(%{answer: %{}}), do: 3
 

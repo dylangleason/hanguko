@@ -17,10 +17,6 @@ defmodule HangukoWeb.Layouts do
   """
   use HangukoWeb, :html
 
-  # Embed all files in layouts/* within this module.
-  # The default root.html.heex file contains the HTML
-  # skeleton of your application, namely HTML headers
-  # and other static content.
   embed_templates "layouts/*"
 
   @doc """
@@ -189,8 +185,6 @@ defmodule HangukoWeb.Layouts do
     """
   end
 
-  # The learner's own pages come first, set apart from the curriculum, which
-  # anyone can browse.
   defp nav_groups(current_scope) do
     curriculum = [
       {"Hangeul", ~p"/hangeul", "hangeul"},
@@ -208,9 +202,6 @@ defmodule HangukoWeb.Layouts do
     if current_scope, do: [learner, curriculum], else: [curriculum]
   end
 
-  # The nav section a path belongs to, by its first segment, so a lesson or
-  # study settings count as part of their section. `/decks` isn't here: it
-  # serves every kind of deck, and deck pages pass `section` instead.
   defp nav_section(nil), do: nil
 
   defp nav_section(path) do
@@ -258,8 +249,6 @@ defmodule HangukoWeb.Layouts do
 
   attr :current_scope, :map, required: true
 
-  # A disclosure rather than an ARIA menu: a button that shows a panel of
-  # ordinary links, so Tab and Enter work without extra key handling.
   defp account_menu(assigns) do
     ~H"""
     <div
@@ -331,8 +320,6 @@ defmodule HangukoWeb.Layouts do
     """
   end
 
-  # Both menus also close when a live navigation starts (see the
-  # `phx:page-loading-start` listener in app.js, which runs `data-close`).
   defp toggle_mobile_menu do
     JS.toggle_class("hidden", to: "#mobile-menu")
     |> JS.toggle_attribute({"aria-expanded", "true", "false"}, to: "#mobile-menu-button")

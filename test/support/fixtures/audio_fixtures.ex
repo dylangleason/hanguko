@@ -17,18 +17,12 @@ defmodule Hanguko.AudioFixtures do
     {provider, attrs} = pop_attr!(attrs, :provider)
     {voice, attrs} = pop_attr!(attrs, :voice)
 
-    # Keyed with the provider and voice this row claims, not the configured
-    # ones: a row saying "google" while carrying the test provider's key is a
-    # trap for any test that looks a clip up by key.
     key = Audio.clip_key(text, provider: provider, voice: voice)
     storage_path = Audio.storage_path(key, "audio/mpeg")
 
     %Clip{
       key: key,
       text: Audio.canonical(text),
-      # byte_size should actually be audio for real, non test
-      # data. just use text here as the input since it doesn't really
-      # matter for the fixture
       byte_size: byte_size(text),
       characters: String.length(Hanguko.Audio.canonical(text)),
       provider: provider.name(),

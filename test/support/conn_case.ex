@@ -19,12 +19,10 @@ defmodule HangukoWeb.ConnCase do
 
   using do
     quote do
-      # The default endpoint for testing
       @endpoint HangukoWeb.Endpoint
 
       use HangukoWeb, :verified_routes
 
-      # Import conveniences for testing with connections
       import Plug.Conn
       import Phoenix.ConnTest
       import Phoenix.LiveViewTest

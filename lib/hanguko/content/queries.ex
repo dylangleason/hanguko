@@ -20,8 +20,6 @@ defmodule Hanguko.Content.Queries do
     ReadingItemDependency
   }
 
-  ## Decks
-
   @doc "Decks that haven't been retired."
   def active_decks, do: from(d in Deck, as: :deck, where: not d.retired)
 
@@ -80,8 +78,6 @@ defmodule Hanguko.Content.Queries do
   @doc "Preloads each deck's active items, in position order."
   def with_active_items(query), do: preload(query, items: ^active_items())
 
-  ## Items
-
   @doc "Items that haven't been retired, in position order."
   def active_items do
     from i in Item, as: :item, where: not i.retired, order_by: [i.position, i.id]
@@ -100,8 +96,6 @@ defmodule Hanguko.Content.Queries do
     )
     |> where([item: i, unlocked_by: p], is_nil(i.grammar_point_id) or not is_nil(p.id))
   end
-
-  ## Grammar
 
   @doc """
   Grammar points that haven't been retired. Given a user id, each has
@@ -148,8 +142,6 @@ defmodule Hanguko.Content.Queries do
       where: p.user_id == ^user_id and p.grammar_point_id == ^grammar_point_id
   end
 
-  ## Readings
-
   @doc "Readings that haven't been retired, in position order."
   def active_readings do
     from r in Reading, as: :reading, where: not r.retired, order_by: [r.position, r.id]
@@ -169,8 +161,6 @@ defmodule Hanguko.Content.Queries do
   def with_deck(query) do
     preload(query, [:deck])
   end
-
-  ## Importing
 
   @doc "All decks (including retired), for diffing against incoming content packs."
   def all_decks, do: from(d in Deck, as: :deck)

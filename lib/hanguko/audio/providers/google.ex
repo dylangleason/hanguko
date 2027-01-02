@@ -95,8 +95,6 @@ defmodule Hanguko.Audio.Providers.Google do
       )
 
     case result do
-      # Req.TransportError and Req.HTTPError both mean nothing answered: a
-      # refused connection, or a stream the server dropped unprocessed.
       {:error, %{reason: reason}} ->
         {:error, {:transport_error, reason}}
 

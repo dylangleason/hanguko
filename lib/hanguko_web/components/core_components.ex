@@ -67,7 +67,7 @@ defmodule HangukoWeb.CoreComponents do
       {@rest}
     >
       <%!-- The viewport caps the width, so on a narrow phone the toast's
-            close button can't end up off-screen --%>
+              close button can't end up off-screen --%>
       <div class={[
         "alert w-80 sm:w-96 max-w-[calc(100vw-2rem)] sm:max-w-96 text-wrap",
         @kind == :info && "alert-info",
@@ -315,7 +315,6 @@ defmodule HangukoWeb.CoreComponents do
     """
   end
 
-  # All other inputs text, datetime-local, url, password, etc. are handled here...
   def input(assigns) do
     ~H"""
     <div class="fieldset mb-2">
@@ -338,7 +337,6 @@ defmodule HangukoWeb.CoreComponents do
     """
   end
 
-  # Helper used by inputs to generate form errors
   defp error(assigns) do
     ~H"""
     <p class="mt-1.5 flex gap-2 items-center text-sm text-error">
@@ -519,16 +517,6 @@ defmodule HangukoWeb.CoreComponents do
   Translates an error message using gettext.
   """
   def translate_error({msg, opts}) do
-    # When using gettext, we typically pass the strings we want
-    # to translate as a static argument:
-    #
-    #     # Translate the number of files with plural rules
-    #     dngettext("errors", "1 file", "%{count} files", count)
-    #
-    # However the error messages in our forms and APIs are generated
-    # dynamically, so we need to translate them by calling Gettext
-    # with our gettext backend as first argument. Translations are
-    # available in the errors.po file (as we use the "errors" domain).
     if count = opts[:count] do
       Gettext.dngettext(HangukoWeb.Gettext, "errors", msg, msg, count, opts)
     else

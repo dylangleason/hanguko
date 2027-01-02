@@ -25,9 +25,6 @@ defmodule Hanguko.Progress.Queries do
   alias Hanguko.SRS.Card
   alias Hanguko.SRS.Queries, as: SRSQueries
 
-  # The Learned State for vocabulary: a card of the item in `review` or
-  # `relearning`. Cards still in the initial `learning` steps haven't got
-  # there yet. See the Learned State in GLOSSARY.md.
   @learned_states [:review, :relearning]
 
   @doc """
@@ -105,8 +102,6 @@ defmodule Hanguko.Progress.Queries do
       }
   end
 
-  ## Reading Completions
-
   @doc """
   Returns a query for `user_id`'s completion of the reading with `reading_id`,
   if any.
@@ -127,14 +122,6 @@ defmodule Hanguko.Progress.Queries do
       select: rc.reading_id
   end
 
-  ## Reading unlocks
-
-  # The Learned State rule lives in these joins and nowhere else: a
-  # dependency is unmet while its item has no card of the user's in
-  # `review` or `relearning` state, or its grammar point has no
-  # `grammar_progress` row. A `nil` user id is an anonymous visitor, who has
-  # learned nothing, so every dependency is unmet and the learned-state
-  # joins drop away.
   defp unmet_item_dependency_rows(nil) do
     from d in ReadingItemDependency,
       as: :reading_item_dependency,
@@ -233,8 +220,6 @@ defmodule Hanguko.Progress.Queries do
     |> order_by([reading: r, deck: d], [r.level, r.position, r.id])
   end
 
-  # The readings with at least one unmet dependency, as subqueries for
-  # `ready_to_read/1`, over the same joins as the pair queries above.
   defp unmet_item_dependency_reading_ids(user_id) do
     from [reading_item_dependency: d] in unmet_item_dependency_rows(user_id),
       select: d.reading_id

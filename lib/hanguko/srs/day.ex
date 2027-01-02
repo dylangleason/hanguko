@@ -50,8 +50,6 @@ defmodule Hanguko.SRS.Day do
      start_of(Date.add(date, 1), timezone, rollover_hour)}
   end
 
-  # The rollover hour can fall into a DST change: take the earlier instant
-  # when the hour happens twice, and the first valid one when it is skipped.
   defp start_of(date, timezone, hour) do
     case DateTime.new(date, Time.new!(hour, 0, 0), timezone) do
       {:ok, datetime} -> datetime

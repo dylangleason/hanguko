@@ -24,7 +24,6 @@ defmodule HangukoWeb do
     quote do
       use Phoenix.Router, helpers: false
 
-      # Import common connection and controller functions to use in pipelines
       import Plug.Conn
       import Phoenix.Controller
       import Phoenix.LiveView.Router
@@ -71,38 +70,29 @@ defmodule HangukoWeb do
     quote do
       use Phoenix.Component
 
-      # Import convenience functions from controllers
       import Phoenix.Controller,
         only: [get_csrf_token: 0, view_module: 1, view_template: 1]
 
-      # Include general helpers for rendering HTML
       unquote(html_helpers())
     end
   end
 
   defp html_helpers do
     quote do
-      # Translation
       use Gettext, backend: HangukoWeb.Gettext
 
-      # HTML escaping functionality
       import Phoenix.HTML
 
-      # Component helpers
       import HangukoWeb.Format
 
-      # Core UI components
       import HangukoWeb.CoreComponents
       import HangukoWeb.KoreanComponents
 
-      # Labels for the domain's fixed enums
       import HangukoWeb.Labels
 
-      # Common modules used in templates
       alias Phoenix.LiveView.JS
       alias HangukoWeb.Layouts
 
-      # Routes generation with the ~p sigil
       unquote(verified_routes())
     end
   end

@@ -21,7 +21,6 @@ defmodule Hanguko.Korean do
   @medials ~w(ㅏ ㅐ ㅑ ㅒ ㅓ ㅔ ㅕ ㅖ ㅗ ㅘ ㅙ ㅚ ㅛ ㅜ ㅝ ㅞ ㅟ ㅠ ㅡ ㅢ ㅣ)
   @finals [nil | ~w(ㄱ ㄲ ㄳ ㄴ ㄵ ㄶ ㄷ ㄹ ㄺ ㄻ ㄼ ㄽ ㄾ ㄿ ㅀ ㅁ ㅂ ㅄ ㅅ ㅆ ㅇ ㅈ ㅊ ㅋ ㅌ ㅍ ㅎ)]
 
-  # Revised Romanization, letter by letter (no sound-change rules).
   @initial_roman ~w(g kk n d tt r m b pp s ss) ++ [""] ++ ~w(j jj ch k t p h)
   @medial_roman ~w(a ae ya yae eo e yeo ye o wa wae oe yo u wo we wi yu eu ui i)
   @final_roman ["" | ~w(k k k n n n t l k m l l l p l m p p t t ng t t k t p t)]
@@ -249,8 +248,6 @@ defmodule Hanguko.Korean do
     Regex.match?(~r/\p{Hangul}/u, text) and Regex.match?(~r/^[\p{Hangul}\p{P}\s\d]+$/u, text)
   end
 
-  # A deletion next to an insertion is one character typed in place of
-  # another; pair them up so the jamo can be compared.
   defp pair_changes([{:del, typed}, {:ins, expected} | rest]),
     do: substitutions(typed, expected) ++ pair_changes(rest)
 

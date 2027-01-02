@@ -410,7 +410,6 @@ defmodule HangukoWeb.StudyComponents do
     """
   end
 
-  # Extra characters struck out, missing ones filled in, wrong ones underlined.
   defp diff_class({:eq, _char}), do: nil
   defp diff_class({:del, _char}), do: "text-error/70 line-through decoration-2"
   defp diff_class({:ins, _char}), do: "rounded bg-success/15 px-0.5 text-success"
@@ -418,7 +417,6 @@ defmodule HangukoWeb.StudyComponents do
   defp diff_class({:sub, _typed, _expected, _jamo}),
     do: "text-error underline decoration-wavy decoration-2 underline-offset-6"
 
-  # Only a space that is itself the mistake needs to be visible.
   defp diff_text({:eq, char}), do: char
   defp diff_text({:sub, typed, _expected, _jamo}), do: visible_space(typed)
   defp diff_text({_op, char}), do: visible_space(char)

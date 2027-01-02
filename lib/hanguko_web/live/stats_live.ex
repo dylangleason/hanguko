@@ -204,9 +204,6 @@ defmodule HangukoWeb.StatsLive do
   attr :axis_max, :integer, required: true
   attr :peak, :integer, required: true
 
-  # A column per day: columns grow from the baseline, capped at 24px wide
-  # with 2px between them and rounded tops. Only the busiest day is labeled;
-  # the axis, titles and table carry the rest.
   defp forecast_chart(assigns) do
     assigns =
       assign(assigns, :peak_date, Enum.find(assigns.forecast, &(&1.cards == assigns.peak)).date)
@@ -316,11 +313,6 @@ defmodule HangukoWeb.StatsLive do
   defp time_note(%{duration_ms: ms, days_studied: days}),
     do: "About #{duration(div(ms, days))} a day"
 
-  # One hue, more is stronger: three steps relative to the busiest day, and a
-  # neutral cell for days without reviews. Three is as many as the primary
-  # color allows while each step stays distinct from the next and the
-  # lightest still stands out from the card, in both themes (checked with
-  # the dataviz ordinal-ramp validator).
   defp heat_class(0, _busiest), do: "bg-base-300"
 
   defp heat_class(reviews, busiest) do
@@ -349,8 +341,6 @@ defmodule HangukoWeb.StatsLive do
   defp due_title(%{date: date, cards: cards}),
     do: "#{format_count(cards, "card")} due · #{date_label(date)}"
 
-  # The axis tops out at a round number at or above the busiest day, and
-  # always divides evenly in two for the middle gridline.
   defp axis_max(peak) do
     Stream.iterate(1, &(&1 * 10))
     |> Stream.flat_map(&[2 * &1, 4 * &1, 6 * &1, 8 * &1, 10 * &1])

@@ -8,7 +8,6 @@ defmodule HangukoWeb.HangeulLive do
   alias Hanguko.{Content, Korean}
   alias HangukoWeb.AudioHook
 
-  # How final consonants (batchim) are pronounced: only seven sounds exist.
   @final_sounds [
     {"k", ~w(ㄱ ㄲ ㅋ)},
     {"n", ~w(ㄴ)},
@@ -302,7 +301,6 @@ defmodule HangukoWeb.HangeulLive do
     {:noreply, assign_analysis(socket, text)}
   end
 
-  # Invalid combinations (e.g. a letter that can't end a syllable) are ignored.
   defp assign_syllable(socket, initial, medial, final) do
     final = if final == "", do: nil, else: final
 

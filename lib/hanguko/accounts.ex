@@ -8,8 +8,6 @@ defmodule Hanguko.Accounts do
 
   alias Hanguko.Accounts.{User, UserToken, UserNotifier}
 
-  ## Database getters
-
   @doc """
   Gets a user by email.
 
@@ -60,8 +58,6 @@ defmodule Hanguko.Accounts do
   """
   def get_user!(id), do: Repo.get!(User, id)
 
-  ## User registration
-
   @doc """
   Registers a user.
 
@@ -79,8 +75,6 @@ defmodule Hanguko.Accounts do
     |> User.email_changeset(attrs)
     |> Repo.insert()
   end
-
-  ## Settings
 
   @doc """
   Checks whether the user is in sudo mode.
@@ -167,8 +161,6 @@ defmodule Hanguko.Accounts do
     |> update_user_and_delete_all_tokens()
   end
 
-  ## Session
-
   @doc """
   Generates a session token.
   """
@@ -222,7 +214,6 @@ defmodule Hanguko.Accounts do
     {:ok, query} = UserToken.verify_magic_link_token_query(token)
 
     case Repo.one(query) do
-      # Prevent session fixation attacks by disallowing magic links for unconfirmed users with password
       {%User{confirmed_at: nil, hashed_password: hash}, _token} when not is_nil(hash) ->
         raise """
         magic link log in is not allowed for unconfirmed users with a password set!
@@ -280,8 +271,6 @@ defmodule Hanguko.Accounts do
     Repo.delete_all(from(UserToken, where: [token: ^token, context: "session"]))
     :ok
   end
-
-  ## Token helper
 
   defp update_user_and_delete_all_tokens(changeset) do
     Repo.transact(fn ->

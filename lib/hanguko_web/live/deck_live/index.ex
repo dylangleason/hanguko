@@ -91,8 +91,6 @@ defmodule HangukoWeb.DeckLive.Index do
      socket
      |> assign(:kind, kind)
      |> assign(:page_title, if(kind, do: deck_kind_label(kind), else: "All decks"))
-     # Sentence decks are browsed through the grammar lessons that unlock
-     # them, not here.
      |> stream(:decks, Content.list_decks(kind: kind || @browsable), reset: true)}
   end
 

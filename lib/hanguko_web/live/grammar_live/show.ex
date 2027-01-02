@@ -208,7 +208,6 @@ defmodule HangukoWeb.GrammarLive.Show do
   def handle_event("mark_learned", _params, socket) do
     %{current_scope: scope, point: point, deck: deck} = socket.assigns
     {:ok, _} = Content.mark_grammar_learned(scope, point)
-    # Its sentences can only be studied from a deck the learner is studying.
     if deck, do: {:ok, _} = SRS.enroll_deck(scope, deck)
 
     {:noreply, assign(socket, :learned, true)}
@@ -223,7 +222,6 @@ defmodule HangukoWeb.GrammarLive.Show do
     socket |> assign(:try_word, word) |> assign(:try_result, try_form(socket.assigns, word))
   end
 
-  # Which formation row a word takes, and what it looks like joined up.
   defp try_form(%{batchim_rows: []}, _word), do: nil
 
   defp try_form(%{batchim_rows: rows}, word) do
@@ -242,9 +240,6 @@ defmodule HangukoWeb.GrammarLive.Show do
     end
   end
 
-  # "학생" + "이에요" -> "학생이에요", and "가" + "-ㄹ 거예요" -> "갈 거예요":
-  # an ending that starts with a final consonant is written into the last
-  # syllable rather than added after it.
   defp join(word, form) do
     ending = String.trim_leading(form, "-")
 

@@ -20,9 +20,6 @@ defmodule Hanguko.SRS.Card do
   @templates [:recognition, :recall, :cloze]
   @states [:learning, :review, :relearning]
 
-  # A card forgotten this many times is a leech: it keeps coming back without
-  # being learned, so `Hanguko.SRS.review_card/5` suspends it instead of
-  # letting it crowd out the rest of the day's reviews.
   @leech_lapses 8
 
   schema "cards" do

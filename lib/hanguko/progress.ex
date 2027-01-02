@@ -36,8 +36,6 @@ defmodule Hanguko.Progress do
   @activity_weeks 26
   @recent_days 30
   @forecast_days 30
-  # FSRS stability is the number of days until the chance of recalling a card
-  # falls to 90%. Three weeks is the usual line between young and mature.
   @mature_stability_days 21
 
   @doc "How many weeks of daily activity `overview/2` returns."
@@ -101,7 +99,6 @@ defmodule Hanguko.Progress do
     day_start |> DateTime.shift_zone!(timezone) |> DateTime.to_date()
   end
 
-  # %{date => %{reviews: count, duration_ms: total}} for every day with reviews.
   defp review_days(user_id, day) do
     user_id
     |> Queries.reviews_by_study_day(day)
@@ -146,9 +143,6 @@ defmodule Hanguko.Progress do
     }
   end
 
-  # True retention: of the reviews of cards that were already in review, the
-  # share not rated Again. Learning steps are left out, because missing a
-  # card first seen ten minutes ago says little about long-term memory.
   defp retention(user_id, day, today) do
     first = Date.add(today, 1 - @recent_days)
     {reviews, remembered} = user_id |> Queries.retention_since(day, first) |> Repo.one()
@@ -156,10 +150,6 @@ defmodule Hanguko.Progress do
     %{reviews: reviews, remembered: remembered, rate: if(reviews > 0, do: remembered / reviews)}
   end
 
-  # Counts what the queue would show: the same decks, and the same cards, so
-  # it never promises cards a session wouldn't offer. It counts cards due, not
-  # what a session will allow, so the daily review limit and sibling burying
-  # can still push some of them to a later day.
   defp forecast(user_id, day, today) do
     last = Date.add(today, @forecast_days - 1)
     deck_ids = user_id |> SRSQueries.studied_deck_ids() |> Repo.all()
@@ -173,13 +163,9 @@ defmodule Hanguko.Progress do
     for date <- Date.range(today, last), do: %{date: date, cards: Map.get(due, date, 0)}
   end
 
-  # Every card the learner has, whether or not its deck is still enrolled,
-  # except those of retired content.
   defp card_counts(user_id) do
     user_id |> Queries.card_counts(@mature_stability_days) |> Repo.one()
   end
-
-  ## Reading Completions
 
   @doc """
   Marks a reading as completed for the scope's user at `now`.
@@ -257,8 +243,6 @@ defmodule Hanguko.Progress do
 
   defp reading_id(%Reading{id: reading_id}), do: reading_id
   defp reading_id(reading_id) when is_integer(reading_id), do: reading_id
-
-  ## Reading unlocks
 
   @doc """
   For each of `readings`, the dependencies that are not yet in the scope's

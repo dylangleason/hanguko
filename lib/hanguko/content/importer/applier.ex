@@ -38,10 +38,6 @@ defmodule Hanguko.Content.Importer.Applier do
     end)
   end
 
-  # Saves every planned content row, in dependency order: decks, then items
-  # and grammar points, then readings. Returns the per-table stats and an
-  # index of the saved rows' ids, keyed the way packs name them: items by
-  # source key, grammar points and readings by slug.
   defp apply_content(planned) do
     empty = %{
       decks: @empty_stats,
@@ -61,8 +57,6 @@ defmodule Hanguko.Content.Importer.Applier do
           {result, item} =
             cs
             |> Changeset.put_change(:deck_id, deck.id)
-            # An item outside a `grammar:` block belongs to no point,
-            # even if it was one of its examples before.
             |> Changeset.put_change(:grammar_point_id, nil)
             |> save()
 
@@ -113,9 +107,6 @@ defmodule Hanguko.Content.Importer.Applier do
     %{decks: decks, items: items, points: points, readings: readings}
   end
 
-  # Syncs each planned reading's junction rows to its declared dependencies,
-  # then removes the rows of readings that left the packs: a retired reading
-  # gates nothing, and its dependencies are declared again if it returns.
   defp apply_reading_dependencies(planned, index) do
     for pack <- planned, reading <- pack.readings do
       reading_id = index.readings[reading.slug]

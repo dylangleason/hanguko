@@ -14,8 +14,6 @@ defmodule Hanguko.SRS.Queries do
   alias Hanguko.Content.Queries, as: ContentQueries
   alias Hanguko.SRS.{Card, DeckEnrollment, ReviewLog}
 
-  ## Enrollments
-
   @doc "The ids of every deck `user_id` is enrolled in."
   def enrolled_deck_ids(user_id) do
     from e in DeckEnrollment,
@@ -43,8 +41,6 @@ defmodule Hanguko.SRS.Queries do
   @doc "Narrows an enrollment query to one deck. `nil` keeps every deck."
   def in_deck(query, nil), do: query
   def in_deck(query, deck_id), do: where(query, [enrollment: e], e.deck_id == ^deck_id)
-
-  ## Cards
 
   @doc "All of `user_id`'s cards."
   def cards(user_id), do: from(c in Card, as: :card, where: c.user_id == ^user_id)
@@ -132,8 +128,6 @@ defmodule Hanguko.SRS.Queries do
     |> order_by([item: i], [i.position, i.id])
   end
 
-  ## Browsing
-
   @doc """
   The cards the card browser lists: every card of `user_id`'s whose item is
   still active, in any deck, enrolled or not — a card the learner stopped
@@ -164,8 +158,6 @@ defmodule Hanguko.SRS.Queries do
     )
   end
 
-  # `%` and `_` are wildcards in LIKE, so without this a search for "_" would
-  # match every card rather than the cards containing an underscore.
   defp escape_like(term) do
     term
     |> String.replace("\\", "\\\\")
@@ -206,8 +198,6 @@ defmodule Hanguko.SRS.Queries do
   def card_deck_ids(user_id) do
     from [item: i] in active_cards(user_id), distinct: true, select: i.deck_id
   end
-
-  ## Review logs
 
   @doc "All of `user_id`'s reviews."
   def review_logs(user_id), do: from(l in ReviewLog, as: :log, where: l.user_id == ^user_id)

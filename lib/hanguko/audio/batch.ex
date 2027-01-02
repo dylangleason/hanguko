@@ -191,10 +191,6 @@ defmodule Hanguko.Audio.Batch do
     Enum.reject(texts, &Map.has_key?(stored, &1))
   end
 
-  # Runs `fun` over `items` with bounded concurrency, counting the successes
-  # and pairing each failure with the text it was for. `timeout: :infinity`
-  # because the provider already bounds its own attempts, and a clip that took
-  # longer than some arbitrary limit has still been paid for.
   defp tally(items, opts, fun) do
     {ok, failed} =
       items

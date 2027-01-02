@@ -12,8 +12,6 @@ defmodule Hanguko.SRS do
   alias Hanguko.Content.Deck
   alias Hanguko.SRS.{Card, Day, DeckEnrollment, Queries, Queue, ReviewLog, Scheduler, Settings}
 
-  ## Enrollment
-
   @doc """
   Returns the set of deck ids the scope's user is enrolled in. Anonymous
   visitors (a `nil` scope) are enrolled in nothing.
@@ -53,8 +51,6 @@ defmodule Hanguko.SRS do
     scope |> enrolled_deck_ids() |> decks_by_id()
   end
 
-  ## Settings
-
   @doc """
   Returns the scope's study settings, or unsaved defaults. Anonymous
   visitors (a `nil` scope) get the defaults too.
@@ -90,8 +86,6 @@ defmodule Hanguko.SRS do
       _ -> settings
     end
   end
-
-  ## Studying
 
   @doc """
   Builds the scope's study queue at `now`. See `Hanguko.SRS.Queue`.
@@ -185,7 +179,6 @@ defmodule Hanguko.SRS do
           rating: rating,
           reviewed_at: now,
           duration_ms: opts[:duration_ms],
-          # A card that was reset has a history but no review to measure from.
           elapsed_days:
             before && before.last_review_at && DateTime.diff(now, before.last_review_at, :day),
           scheduled_seconds: DateTime.diff(after_review.due, now),
@@ -204,8 +197,6 @@ defmodule Hanguko.SRS do
     end)
   end
 
-  # Re-reads the card (locked) inside the transaction, so the review is
-  # scheduled from its latest state even if it was reviewed in another tab.
   defp current_card(_user, %{card: nil}), do: {:ok, nil}
 
   defp current_card(user, %{card: %Card{id: id}}) do
@@ -241,11 +232,6 @@ defmodule Hanguko.SRS do
     |> Repo.update()
   end
 
-  # A card forgotten `Card.leech_lapses/0` times over is taken out of the
-  # queue: it is being memorized wrong, or the item needs rewording, and
-  # neither is fixed by showing it again tomorrow. It is suspended on every
-  # lapse from then on, so putting one back and failing it again sets it
-  # aside once more. The card browser is where they are dealt with.
   defp suspend_leech(changeset, true, lapses) do
     if lapses >= Card.leech_lapses() do
       Ecto.Changeset.put_change(changeset, :suspended, true)
@@ -303,8 +289,6 @@ defmodule Hanguko.SRS do
       end
     end)
   end
-
-  ## The card browser
 
   @browse_limit 100
 
@@ -408,8 +392,6 @@ defmodule Hanguko.SRS do
     end
   end
 
-  # Ids arrive from the browser as strings; anything else is a card the user
-  # doesn't have.
   defp fetch_card(user, card_id) when is_binary(card_id) do
     case Integer.parse(card_id) do
       {id, ""} -> fetch_card(user, id)
@@ -423,8 +405,6 @@ defmodule Hanguko.SRS do
       nil -> {:error, :not_found}
     end
   end
-
-  ## Dashboard
 
   @doc """
   Summarizes what the scope's user has to study today.
@@ -478,8 +458,6 @@ defmodule Hanguko.SRS do
       settings: settings
     }
   end
-
-  ## Helpers
 
   defp decks_by_id(ids) do
     Content.Queries.active_decks_with_item_counts()

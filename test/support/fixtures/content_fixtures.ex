@@ -55,7 +55,6 @@ defmodule Hanguko.ContentFixtures do
         cloze: "고 싶어요"
       })
 
-    # A point belongs to the deck its examples live in, as the importer sets it.
     point |> Ecto.Changeset.change(deck_id: point.deck_id || deck.id) |> Repo.update!()
 
     deck

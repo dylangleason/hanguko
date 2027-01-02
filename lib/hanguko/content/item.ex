@@ -62,7 +62,6 @@ defmodule Hanguko.Content.Item do
       :cloze,
       :retired
     ])
-    # An empty `tags:` or `metadata:` in a content pack means "none", not NULL.
     |> update_change(:tags, &(&1 || []))
     |> update_change(:metadata, &(&1 || %{}))
     |> validate_required([:source_key, :kind, :korean, :meaning, :position])
@@ -75,8 +74,6 @@ defmodule Hanguko.Content.Item do
   @doc "The speech levels a phrase's `metadata.politeness` may name, most formal first."
   def politeness_levels, do: @politeness_levels
 
-  # Badges, filters and study cards all key off the level, so a typo in a
-  # pack would silently drop a phrase from every one of them.
   defp validate_politeness(changeset) do
     case get_field(changeset, :metadata) do
       %{"politeness" => level} when not is_nil(level) and level not in @politeness_levels ->
@@ -91,10 +88,6 @@ defmodule Hanguko.Content.Item do
     end
   end
 
-  # A sentence is studied by blanking out the grammar it demonstrates, so the
-  # cloze has to appear in the sentence exactly once: twice would leave it
-  # ambiguous which one the blank stands for. Checked against the final
-  # values, so that editing only `korean` can't leave a stale cloze behind.
   defp validate_cloze(changeset) do
     korean = get_field(changeset, :korean) || ""
 

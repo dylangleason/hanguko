@@ -127,14 +127,10 @@ defmodule Hanguko.SRS.Queue do
   defp take_lists([[head | tail] | rest], count),
     do: [head | take_lists([tail | rest], count - 1)]
 
-  ## Cards already being studied
-
   defp deck_ids(user_id, deck_id) do
     user_id |> Queries.studied_deck_ids() |> Queries.in_deck(deck_id) |> Repo.all()
   end
 
-  # Un-marking a grammar point puts its sentences aside, history and all:
-  # `studied_cards/2` leaves them out.
   defp due_cards(user_id, deck_ids, states, day_end) do
     user_id
     |> Queries.studied_cards(deck_ids)
@@ -156,14 +152,11 @@ defmodule Hanguko.SRS.Queue do
     {Enum.map(due, &entry/1), Enum.map(ahead, &entry/1), Enum.map(later, &entry/1)}
   end
 
-  # Returns {entries, limit_reached?}.
   defp review_cards(user_id, deck_ids, settings, day_start, day_end, reviewed_cards_by_item) do
     budget = max(settings.daily_review_limit - reviews_done_since(user_id, day_start), 0)
 
     cards = due_cards(user_id, deck_ids, :review, day_end)
 
-    # Bury siblings: skip a card if another card of its item was already
-    # reviewed today or comes earlier in the queue.
     {entries, _seen} =
       Enum.flat_map_reduce(cards, MapSet.new(), fn card, seen ->
         reviewed_card_ids = Map.get(reviewed_cards_by_item, card.item_id, MapSet.new())
@@ -187,10 +180,6 @@ defmodule Hanguko.SRS.Queue do
     |> Repo.aggregate(:count)
   end
 
-  # One pass over today's reviewed {item_id, card_id} pairs, producing both
-  # the set of reviewed item ids (for `busy_items`) and a map of item id to
-  # the set of its reviewed card ids (for sibling burying), so both callers
-  # avoid rescanning the list.
   defp reviewed_today(user_id, day_start) do
     pairs =
       user_id
@@ -207,8 +196,6 @@ defmodule Hanguko.SRS.Queue do
 
   defp entry(%Card{} = card), do: %{card: card, item: card.item, template: card.template}
 
-  ## New cards
-
   defp new_entries(user_id, deck_ids, settings, day_start, busy_items) do
     introduced_today =
       user_id
@@ -218,20 +205,14 @@ defmodule Hanguko.SRS.Queue do
 
     budget = max(settings.daily_new_limit - introduced_today, 0)
 
-    # With no budget left, still look for one card to know if any are waiting.
     candidates = find_new_entries(user_id, deck_ids, day_start, busy_items, max(budget, 1))
     {Enum.take(candidates, budget), budget == 0 and candidates != []}
   end
 
-  # Up to `count` new entries, taking one from each deck in turn. Example
-  # sentences wait until their grammar point has been marked as learned.
   defp find_new_entries(user_id, deck_ids, day_start, busy_items, count) do
     items = user_id |> Queries.unlocked_items(deck_ids) |> Repo.all()
-
-    # {item_id, template} => introduced_at, for the user's existing cards
     existing = user_id |> Queries.card_introductions(deck_ids) |> Repo.all() |> Map.new()
 
-    # Items are sorted by deck, so chunking groups each deck's items.
     items
     |> Enum.chunk_by(& &1.deck_id)
     |> Enum.map(&deck_new_entries(&1, existing, busy_items, day_start, count))
@@ -239,9 +220,6 @@ defmodule Hanguko.SRS.Queue do
     |> Enum.take(count)
   end
 
-  # One deck's new entries in position order, alternating between items'
-  # first cards (recognition, or cloze for example sentences) and, from the
-  # day after, their recall cards.
   defp deck_new_entries(items, existing, busy_items, day_start, count) do
     first =
       items
@@ -266,7 +244,6 @@ defmodule Hanguko.SRS.Queue do
     interleave(Enum.take(first, count), Enum.take(recall, count))
   end
 
-  # [[a1, a2, a3], [b1]] -> [a1, b1, a2, a3]
   defp round_robin(lists) do
     case Enum.reject(lists, &(&1 == [])) do
       [] -> []

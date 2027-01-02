@@ -285,8 +285,6 @@ defmodule HangukoWeb.ReadingLive.Show do
         {:noreply,
          socket
          |> assign(:completed, false)
-         # Without the completion the lock applies again, if dependencies
-         # are still unmet.
          |> assign(:unmet, unmet_for(scope, reading))
          |> assign(:locked, locked?(scope, reading))
          |> put_flash(:info, "Reading completion removed.")}
@@ -296,9 +294,6 @@ defmodule HangukoWeb.ReadingLive.Show do
     end
   end
 
-  # A reading is locked while any dependency is outside the Learned State,
-  # unless the learner has already completed it: completed readings stay
-  # readable even when a dependency later regresses.
   defp locked?(scope, reading) do
     not Progress.reading_completed?(scope, reading) and unmet_for(scope, reading).unmet?
   end

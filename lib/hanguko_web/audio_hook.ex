@@ -54,7 +54,6 @@ defmodule HangukoWeb.AudioHook do
 
   require Logger
 
-  # Client errors
   @reported ~w(unauthenticated disabled rate_limited budget_exceeded invalid_text)a
 
   @doc """

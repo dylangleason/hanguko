@@ -287,9 +287,6 @@ defmodule HangukoWeb.DeckLive.Show do
      |> stream(:items, deck.items)}
   end
 
-  # Readings are grouped by what the learner can do with them: completed
-  # readings stay readable wherever they are, the rest are ready to read or
-  # locked behind dependencies that are not yet in the Learned State.
   defp group_readings(readings, completed_reading_ids, unmet) do
     Enum.reduce(readings, {[], [], []}, fn reading, {ready, completed, locked} ->
       cond do

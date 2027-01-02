@@ -194,8 +194,6 @@ defmodule HangukoWeb.PhraseLive do
   @impl true
   def handle_params(params, _url, socket) do
     decks = socket.assigns.decks
-    # An unknown situation falls back to the first one rather than failing:
-    # these links get shared and bookmarked.
     deck = Enum.find(decks, &(&1.slug == params["situation"])) || List.first(decks)
     politeness = Enum.find(Item.politeness_levels(), &(&1 == params["politeness"]))
     items = if deck, do: deck.items, else: []
@@ -243,8 +241,6 @@ defmodule HangukoWeb.PhraseLive do
   defp filter_politeness(items, politeness),
     do: Enum.filter(items, &(&1.metadata["politeness"] == politeness))
 
-  # `variant_of` points one way, from a form to the one it varies; each
-  # phrase lists the other in both directions.
   defp variants(items) do
     by_key = Map.new(items, &{&1.source_key, &1})
 
@@ -255,8 +251,6 @@ defmodule HangukoWeb.PhraseLive do
 
         other ->
           acc
-          # The importer rejects a pair linked from both sides; this keeps
-          # such a pair from being listed twice if one ever gets through.
           |> Map.update(item.id, [other], &Enum.uniq(&1 ++ [other]))
           |> Map.update(other.id, [item], &Enum.uniq(&1 ++ [item]))
       end
